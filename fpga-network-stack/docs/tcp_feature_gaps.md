@@ -64,7 +64,7 @@ port_table / state_table / ack_delay / tx_app_* / rx_app_*)、および
 | ISN生成 | **改善済** (R1, `isn_quality`テスト): ISN = LFSR ^ (sessionID<<16) + フリーランカウンタ。旧実装の「下位6bit常に0x3F」パターンを解消し時間成分を追加。RFC 6528完全準拠(秘密鍵+4タプルハッシュ)は未 | RFC 6528(秘密鍵+4タプルハッシュ+時刻) | ★(残) |
 | SYNバックログ制限 | **実装済** (R3, `syn_backlog`テスト): SYN_RECEIVED状態のセッション数をstate_tableで計数し、`SYN_BACKLOG_MAX`(既定MAX_SESSIONS/2)に達したら新規SYNを無応答で破棄(セッション即解放)。確立済み接続用に残り半分のセッションを確保。SYN cookiesは未 | tcp_max_syn_backlog + syncookies | ★(残: cookies) |
 | RST検証 | **実装済** (R2, `challenge_ack`/`challenge_ack_limit`テスト): RFC 5961。seq==RCV.NXTのRSTのみ切断、窓内RST・同期状態のSYN/SYN-ACKにはchallenge ACK、ACK検証(SEG.ACK>SND.NXT または SND.UNA-バッファサイズ未満はデータごと破棄+ACK)、challenge ACKは全体で1000回/秒に制限 | RFC 5961 | 完了 |
-| マルチホーム | 3タプル(theirIp,myPort,theirPort)キーで**ローカルIPは1つのみ** | 4タプル | ★ |
+| マルチホーム | **実装済** (`multi_if`テスト, [multi_interface.md](multi_interface.md)): 検索キーにインターフェースID(2bit)を追加し、1コアで4つのローカルIP/MACを扱う。セッションIDの上位2bitでappに通知 | 4タプル | 完了 |
 
 ## 5. 実装バグ(機能追加とは別に修正が必要)
 

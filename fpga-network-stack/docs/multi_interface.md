@@ -1,0 +1,104 @@
+# 複数ローカルインターフェース (4 IP / 4 MAC)
+
+1つのネットワークスタック(1つのTOEコア)で `NUM_INTERFACES = 4` 個のローカルアドレスを扱う。
+コアを4つ並べるのではなく、セッションテーブル・エンジン・タイマ・バッファはすべて共有し、
+「どのインターフェースのセッションか」だけをセッション検索キーに追加している。
+
+- インターフェースID: 2bit (`IF_ID_BITS`, `hls/interfaces.hpp`)
+- インターフェースごとに独立した IPv4 アドレスと MAC アドレスを持つ
+- セッションID空間(`MAX_SESSIONS`)は全インターフェースで共有
+- インターフェース0だけを使う場合の動作は従来の単一IPコアと同じ
+
+## アドレス入力
+
+各HLSモジュールのアドレス入力は、インターフェース i を `[32*i +: 32]` (IP) / `[48*i +: 48]` (MAC)
+に詰めたベクタになった。各32/48bitのバイト順は従来の単一アドレス入力と同じ。
+
+| モジュール | ポート | 幅 |
+|---|---|---|
+| `toe_top` | `myIpAddress` | 32 → 128 |
+| `ip_handler` | `myIpAddress` | 32 → 128 |
+| `arp_server_subnet` | `myIpAddress` / `myMacAddress` | 32 → 128 / 48 → 192 |
+| `mac_ip_encode` | `myMacAddress` / `myIpAddress`(新規) | 48 → 192 / 128 |
+
+4つの値に制約はなく、連続していなくてもよい(同じ値を2つ入れた場合は番号の小さい方が使われる)。
+
+### network_krnl のデフォルトと変更方法
+
+`network_stack.sv` は既定で「インターフェース0のアドレス + i」(IP・MACとも最終オクテットに加算)を
+インターフェース i に割り当てる。インターフェース1〜3は制御レジスタで個別に上書きできる
+(0のままなら既定値)。値は `ip_addr` と同じく `ap_start` で取り込まれる。
+
+| オフセット | kernel引数 | 内容 |
+|---|---|---|
+| 0x10 | `ip_addr` | インターフェース0のIP (従来どおり) |
+| 0x40 / 0x48 / 0x50 | `if1_ip_addr` / `if2_ip_addr` / `if3_ip_addr` | インターフェース1/2/3のIP (`ip_addr`と同じ形式) |
+| 0x58, 0x60 | `if1_mac_lo`, `if1_mac_hi` | インターフェース1のMAC。aa:bb:cc:dd:ee:ff → lo=0xccddeeff, hi=0xaabb |
+| 0x68, 0x70 | `if2_mac_lo`, `if2_mac_hi` | インターフェース2のMAC |
+| 0x78, 0x80 | `if3_mac_lo`, `if3_mac_hi` | インターフェース3のMAC |
+
+インターフェース0のMACは従来どおり `MAC_ADDRESS` パラメータ + `board_number`。
+既定値を使う場合、ボード間でIP/MACが重ならないよう `ip_addr` と `board_number` は4つおきに割り当てること。
+
+## アプリケーションインターフェース
+
+16bitのセッションIDフィールドの上位2bitがインターフェースID、下位14bitがセッション番号。
+
+```
+sessionID[15:14] = interface ID,  sessionID[13:0] = session
+```
+
+| ストリーム | 方向 | インターフェースID |
+|---|---|---|
+| `notification` | 出力 | `sessionID[15:14]` にコアが設定 |
+| `rxDataRspMeta` | 出力 | `[15:14]` にコアが設定 |
+| `openConnRsp` | 出力 | `sessionID[15:14]` にコアが設定(失敗時も要求のインターフェース) |
+| `openConnReq` | 入力 | **新フィールド `ifId`**: TDATA 48 → 56bit, `[31:0]` IP, `[47:32]` port, `[49:48]` ifId |
+| `rxDataReq` / `txDataReqMeta` / `closeConnReq` | 入力 | `[15:14]` に載せてもよい。コアは `[13:0]` だけを使う(検査はしない) |
+| `txDataRsp` | 出力 | `txDataReqMeta` で渡された sessionID をそのまま返す |
+
+つまり出力で受け取った sessionID をそのまま入力に渡せばよく、下位14bitだけを渡しても動く。
+受動オープンのセッションは、SYNの宛先IPで決まるインターフェースに属する。
+listenポートは全インターフェース共通(ポートをlistenすると4つのIPすべてで受け付ける)。
+
+`network_krnl` の `s_axis_tcp_open_connection` は従来から64bitで、bit `[49:48]` がインターフェースIDになる
+(上位を0にしている既存のユーザカーネルはインターフェース0を使う)。
+
+## セッション検索 (CAM / hash_table) インターフェース
+
+検索キーが 64 → 66bit になった: `key = {ifId[1:0], theirPort, myPort, theirIp}`。
+
+| ストリーム | 幅 | フィールド |
+|---|---|---|
+| `session_lup_req` | 96 → 104 | key[65:0], source[97:66] |
+| `session_lup_rsp` | 120 | key[65:0], sessionID[81:66], hit[82], source[114:83] |
+| `session_upd_req` | 144 → 152 | op[31:0], key[97:32], value[113:98], source[145:114] |
+| `session_upd_rsp` | 152 | op[31:0], key[97:32], sessionID[113:98], success[114], source[146:115] |
+
+`hash_table` は `KEY_SIZE = 66` で再生成する。`mac_ip_encode` → `arp_server_subnet` のARP検索要求は
+`{ifId, ip}` の40bitになった(ARP要求をそのインターフェースのアドレスから送るため)。
+
+## 実装
+
+- `session_lookup_controller`: RXは宛先IPからインターフェースIDを求めてキーに入れる。
+  逆引きテーブルはインターフェースIDを相手ポートと同じワードに持ち、TXの送信元IPを選ぶ
+- `toe.cpp` の `ifIdTable`: セッション → インターフェースIDのLUTRAM。notification / rxDataRspMeta /
+  openConnRsp を出口で1か所だけ書き換えるので、rx_engine・tx_engine・タイマ・SARテーブルは無変更
+- `ip_handler`: 4つのIPのどれか(またはブロードキャスト)宛てを受信
+- `arp_server_subnet`: 4つのIPそれぞれにそのインターフェースのMACで応答。ARPテーブルは共有
+- `mac_ip_encode`: 送信パケットの送信元IPからインターフェースを求め、そのMACを送信元MACにする
+
+リソース (toe_top, 10G/64bit, MAX_SESSIONS=1000, RX_DDR_BYPASS=1, HLS見積り):
+
+| | 単一IP | 4インターフェース | 増分 |
+|---|---|---|---|
+| BRAM | 183 | 184 | +1 |
+| FF | 55691 | 57113 | +2.6% |
+| LUT | 105498 | 106528 | +1.0% |
+
+## 制約
+
+- listenポート、エフェメラルポート、サブネットマスク、デフォルトゲートウェイは全インターフェース共通
+- UDP / ICMP / ホストARP検索 (`arp` レジスタ) はインターフェース0のアドレスを使う
+- 入力側の sessionID に載せたインターフェースIDは検査しない
+- テスト: `sim/toe_rtl` の `multi_if`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能
