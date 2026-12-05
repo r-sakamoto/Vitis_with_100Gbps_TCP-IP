@@ -479,7 +479,7 @@ axis_meta #(.WIDTH(8))      m_axis_tcp_port_status();
 // );
 
 //open connection
-axis_meta #(.WIDTH(48))     s_axis_tcp_open_connection();
+axis_meta #(.WIDTH(56))     s_axis_tcp_open_connection(); // [31:0] IP address, [47:32] port, [49:48] local interface ID
 
 //axis_data_fifo_64_d256 s_axis_tcp_open_connection_fifo (
 //  //.s_axis_aresetn(~(sys_reset | user_rx_reset)),

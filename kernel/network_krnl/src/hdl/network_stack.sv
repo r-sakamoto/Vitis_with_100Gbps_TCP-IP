@@ -181,15 +181,30 @@ axis_meta #(.WIDTH(56)) axis_host_arp_lookup_reply ();
 axis_meta #(.WIDTH(32)) axis_host_arp_lookup_request ();
 
 axis_meta #(.WIDTH(56)) axis_arp_lookup_reply ();
-axis_meta #(.WIDTH(32)) axis_arp_lookup_request ();
+axis_meta #(.WIDTH(40)) axis_arp_lookup_request (); // {interface ID, IP address}
 
 axis_meta #(.WIDTH(56)) axis_arp_lookup_reply_r ();
-axis_meta #(.WIDTH(32)) axis_arp_lookup_request_r ();
+axis_meta #(.WIDTH(40)) axis_arp_lookup_request_r ();
 
 // IP and board number
 wire set_ip_addr_valid;
 wire [31:0] set_ip_addr_data;
 reg[31:0] local_ip_address;
+
+// Multiple local interfaces: NUM_IF IP/MAC addresses on one stack.
+// Interface i uses by default the IP address of interface 0 + i and the MAC
+// address of interface 0 + i (last octet); the addresses of the interfaces
+// 1..3 can be set individually with the control registers (0: default).
+// All address vectors are packed, interface i in [W*i +: W].
+localparam NUM_IF = 4;
+wire [3*32-1:0]     set_if_ip_addr_data;
+wire [3*48-1:0]     set_if_mac_addr_data;
+reg  [31:0]         if_ip_override  [1:NUM_IF-1];
+reg  [47:0]         if_mac_override [1:NUM_IF-1];
+wire [31:0]         if_ip_base;
+wire [47:0]         if_mac_base;
+logic [NUM_IF*32-1:0] if_ip_addresses;
+logic [NUM_IF*48-1:0] if_mac_addresses;
 wire[31:0]ip_address_used;
 
 wire set_board_number_valid;
@@ -209,12 +224,13 @@ wire [127:0] axis_ipv6_res_req_TDATA;
 // Register and distribute ip address
 wire[31:0]  dhcp_ip_address;
 wire        dhcp_ip_address_en;
-reg[47:0]   mie_mac_address;
-reg[47:0]   arp_mac_address;
+reg[NUM_IF*48-1:0]   mie_mac_address;
+reg[NUM_IF*48-1:0]   arp_mac_address;
+reg[NUM_IF*32-1:0]   mie_ip_address;
 reg[47:0]   ipv6_mac_address;
-reg[31:0]   iph_ip_address;
-reg[31:0]   arp_ip_address;
-reg[31:0]   toe_ip_address;
+reg[NUM_IF*32-1:0]   iph_ip_address;
+reg[NUM_IF*32-1:0]   arp_ip_address;
+reg[NUM_IF*32-1:0]   toe_ip_address;
 reg[31:0]   ip_subnet_mask;
 reg[31:0]   ip_default_gateway;
 reg[127:0] link_local_ipv6_address;
@@ -246,22 +262,38 @@ reg output_stream_down;
 //assign dhcp_ip_address_en = 1'b1;
 //assign dhcp_ip_address = 32'hD1D4010A;
 
+// addresses of the interfaces (stored in network byte order, the last octet
+// of an address is in the most significant byte)
+assign if_ip_base  = (DHCP_EN == 1) ? dhcp_ip_address : local_ip_address;
+assign if_mac_base = {MAC_ADDRESS[47:44], (MAC_ADDRESS[43:40]+board_number), MAC_ADDRESS[39:0]};
+always_comb begin
+    if_ip_addresses[31:0]  = if_ip_base;
+    if_mac_addresses[47:0] = if_mac_base;
+    for (int i = 1; i < NUM_IF; i++) begin
+        if_ip_addresses[32*i +: 32]  = (if_ip_override[i] != 0)  ? if_ip_override[i]
+                                     : {if_ip_base[31:24] + 8'(i), if_ip_base[23:0]};
+        if_mac_addresses[48*i +: 48] = (if_mac_override[i] != 0) ? if_mac_override[i]
+                                     : {if_mac_base[47:40] + 8'(i), if_mac_base[39:0]};
+    end
+end
+
 always @(posedge net_clk)
 begin
     if (net_aresetn_r == 0) begin
-        mie_mac_address <= 48'h000000000000;
-        arp_mac_address <= 48'h000000000000;
+        mie_mac_address <= '0;
+        arp_mac_address <= '0;
+        mie_ip_address <= '0;
         ipv6_mac_address <= 48'h000000000000;
-        iph_ip_address <= 32'h00000000;
-        arp_ip_address <= 32'h00000000;
-        toe_ip_address <= 32'h00000000;
+        iph_ip_address <= '0;
+        arp_ip_address <= '0;
+        toe_ip_address <= '0;
         ip_subnet_mask <= 32'h00000000;
         ip_default_gateway <= 32'h00000000;
         link_local_ipv6_address <= 0;
     end
     else begin
-        mie_mac_address <= {MAC_ADDRESS[47:44], (MAC_ADDRESS[43:40]+board_number), MAC_ADDRESS[39:0]};
-        arp_mac_address <= {MAC_ADDRESS[47:44], (MAC_ADDRESS[43:40]+board_number), MAC_ADDRESS[39:0]};
+        mie_mac_address <= if_mac_addresses;
+        arp_mac_address <= if_mac_addresses;
         ipv6_mac_address <= {MAC_ADDRESS[47:44], (MAC_ADDRESS[43:40]+board_number), MAC_ADDRESS[39:0]};
         //link_local_ipv6_address[127:80] <= ipv6_mac_address;
         //link_local_ipv6_address[15:0] <= 16'h80fe; // fe80
@@ -269,22 +301,24 @@ begin
         link_local_ipv6_address <= {IPV6_ADDRESS[127:120]+board_number, IPV6_ADDRESS[119:0]};
         if (DHCP_EN == 1) begin
             if (dhcp_ip_address_en == 1'b1) begin
-                iph_ip_address <= dhcp_ip_address;
-                arp_ip_address <= dhcp_ip_address;
-                toe_ip_address <= dhcp_ip_address;
+                iph_ip_address <= if_ip_addresses;
+                arp_ip_address <= if_ip_addresses;
+                toe_ip_address <= if_ip_addresses;
+                mie_ip_address <= if_ip_addresses;
             end
         end
         else begin
-            iph_ip_address <= local_ip_address;
-            arp_ip_address <= local_ip_address;
-            toe_ip_address <= local_ip_address;
+            iph_ip_address <= if_ip_addresses;
+            arp_ip_address <= if_ip_addresses;
+            toe_ip_address <= if_ip_addresses;
+            mie_ip_address <= if_ip_addresses;
             ip_subnet_mask <= IP_SUBNET_MASK;
             ip_default_gateway <= {local_ip_address[31:28], 8'h01, local_ip_address[23:0]};
         end
     end
 end
 // ip address output
-assign ip_address_used = iph_ip_address;
+assign ip_address_used = iph_ip_address[31:0];
 
 /**
  * IP handler
@@ -512,7 +546,7 @@ axis_interconnect_512_4to1 ip_merger (
  * ARP lookup
  */
 
-axis_meta_reg #(.WIDTH(32)) inst_meta_slice_0 (.aclk(net_clk), .aresetn(net_aresetn_r), .meta_in(axis_arp_lookup_request), .meta_out(axis_arp_lookup_request_r));
+axis_meta_reg #(.WIDTH(40)) inst_meta_slice_0 (.aclk(net_clk), .aresetn(net_aresetn_r), .meta_in(axis_arp_lookup_request), .meta_out(axis_arp_lookup_request_r));
 axis_meta_reg #(.WIDTH(56)) inst_meta_slice_1 (.aclk(net_clk), .aresetn(net_aresetn_r), .meta_in(axis_arp_lookup_reply), .meta_out(axis_arp_lookup_reply_r));
 
 
@@ -534,7 +568,8 @@ mac_ip_encode_ip mac_ip_encode_inst (
 .s_axis_arp_lookup_reply_TREADY(axis_arp_lookup_reply_r.ready),
 .s_axis_arp_lookup_reply_TDATA(axis_arp_lookup_reply_r.data),
 
-.myMacAddress(mie_mac_address),                                    // input wire [47 : 0] regMacAddress_V
+.myMacAddress(mie_mac_address),                                    // input wire [191 : 0], 48 bit per interface
+.myIpAddress(mie_ip_address),                                      // input wire [127 : 0], 32 bit per interface
 .regSubNetMask(ip_subnet_mask),                                    // input wire [31 : 0] regSubNetMask_V
 .regDefaultGateway(ip_default_gateway),                            // input wire [31 : 0] regDefaultGateway_V
   
@@ -628,9 +663,19 @@ always @(posedge net_clk) begin
     if (~net_aresetn_r) begin
         local_ip_address <= 32'hD1D4010B;
         board_number <= 0;
+        for (int i = 1; i < NUM_IF; i++) begin
+            if_ip_override[i]  <= '0;
+            if_mac_override[i] <= '0;
+        end
     end
     else begin
         if (set_ip_addr_valid) begin
+            for (int i = 1; i < NUM_IF; i++) begin
+                for (int b = 0; b < 4; b++)
+                    if_ip_override[i][8*b +: 8]  <= set_if_ip_addr_data[32*(i-1) + 8*(3-b) +: 8];
+                for (int b = 0; b < 6; b++)
+                    if_mac_override[i][8*b +: 8] <= set_if_mac_addr_data[48*(i-1) + 8*(5-b) +: 8];
+            end
             local_ip_address[7:0] <= set_ip_addr_data[31:24];
             local_ip_address[15:8] <= set_ip_addr_data[23:16];
             local_ip_address[23:16] <= set_ip_addr_data[15:8];
@@ -978,6 +1023,8 @@ network_control_s_axi #(
     .ip_addr(set_ip_addr_data),
     .board_number(set_board_number_data),
     .arp(axis_host_arp_lookup_request.data),
+    .if_ip_addr(set_if_ip_addr_data),
+    .if_mac_addr(set_if_mac_addr_data),
     .axi00_ptr0(axi00_ptr0),
     .axi01_ptr0(axi01_ptr0),
     .ap_start(ap_start ),
@@ -1041,8 +1088,8 @@ end
 
 vio_network vio_network(
   .clk(net_clk),
-  .probe_in0(toe_ip_address),
-  .probe_in1(iph_ip_address),
+  .probe_in0(toe_ip_address[31:0]),
+  .probe_in1(iph_ip_address[31:0]),
   .probe_in2(mie_mac_address),
   .probe_in3(arp_mac_address),
   .probe_in4(arp_ip_address),

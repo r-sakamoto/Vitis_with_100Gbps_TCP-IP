@@ -232,7 +232,7 @@ create_ip -name ila -vendor xilinx.com -library ip -version 6.2 -module_name ila
 set_property -dict [list CONFIG.C_PROBE4_WIDTH {16} CONFIG.C_PROBE8_WIDTH {16} CONFIG.C_PROBE10_WIDTH {8} CONFIG.C_DATA_DEPTH {1024} CONFIG.C_NUM_OF_PROBES {13} CONFIG.Component_Name {ila_rx_app_if} CONFIG.C_EN_STRG_QUAL {1} CONFIG.C_ADV_TRIGGER {true} CONFIG.C_INPUT_PIPE_STAGES {1}] [get_ips ila_rx_app_if]
 
 create_ip -name ila -vendor xilinx.com -library ip -version 6.2 -module_name ila_hash_table
-set_property -dict [list CONFIG.C_PROBE11_WIDTH {152} CONFIG.C_PROBE8_WIDTH {144} CONFIG.C_PROBE5_WIDTH {120} CONFIG.C_PROBE2_WIDTH {96} CONFIG.C_DATA_DEPTH {1024} CONFIG.C_NUM_OF_PROBES {12} CONFIG.Component_Name {ila_hash_table} CONFIG.C_EN_STRG_QUAL {1} CONFIG.C_ADV_TRIGGER {true} CONFIG.C_INPUT_PIPE_STAGES {1}] [get_ips ila_hash_table]
+set_property -dict [list CONFIG.C_PROBE11_WIDTH {152} CONFIG.C_PROBE8_WIDTH {152} CONFIG.C_PROBE5_WIDTH {120} CONFIG.C_PROBE2_WIDTH {104} CONFIG.C_DATA_DEPTH {1024} CONFIG.C_NUM_OF_PROBES {12} CONFIG.Component_Name {ila_hash_table} CONFIG.C_EN_STRG_QUAL {1} CONFIG.C_ADV_TRIGGER {true} CONFIG.C_INPUT_PIPE_STAGES {1}] [get_ips ila_hash_table]
 
 
 create_ip -name vio -vendor xilinx.com -library ip -version 3.0 -module_name vio_network

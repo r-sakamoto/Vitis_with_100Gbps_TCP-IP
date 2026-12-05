@@ -23,6 +23,18 @@ if(WIDTH == 56) begin
 		.m_axis_tdata(meta_out.data)
 	);
 end
+else if(WIDTH == 40) begin
+	axis_register_slice_meta_40_0 inst_reg_slice (
+		.aclk(aclk),
+		.aresetn(aresetn),
+		.s_axis_tvalid(meta_in.valid),
+		.s_axis_tready(meta_in.ready),
+		.s_axis_tdata(meta_in.data),
+		.m_axis_tvalid(meta_out.valid),
+		.m_axis_tready(meta_out.ready),
+		.m_axis_tdata(meta_out.data)
+	);
+end
 else if(WIDTH == 32) begin
 	axis_register_slice_meta_32_0 inst_reg_slice (
 		.aclk(aclk),

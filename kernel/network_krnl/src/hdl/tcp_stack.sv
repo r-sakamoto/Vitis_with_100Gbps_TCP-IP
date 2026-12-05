@@ -73,7 +73,7 @@ module tcp_stack #(
     axis_meta.master    m_axis_tx_status,
 
 
-   input wire[31:0]     local_ip_address,
+   input wire[127:0]    local_ip_address, // 4 local interfaces, 32 bit each
    output logic         session_count_valid,
    output logic[15:0]   session_count_data
  );
@@ -121,9 +121,9 @@ wire        lup_rsp_TVALID;
 wire        lup_rsp_TREADY;
 wire[15:0]  lup_rsp_TDATA;*/
 // Hash Table signals
-axis_meta #(.WIDTH(96))     axis_ht_lup_req();
+axis_meta #(.WIDTH(104))     axis_ht_lup_req(); // key is 66 bit: {interface ID, tuple}
 axis_meta #(.WIDTH(120))     axis_ht_lup_rsp();
-axis_meta #(.WIDTH(144))     axis_ht_upd_req();
+axis_meta #(.WIDTH(152))     axis_ht_upd_req();
 axis_meta #(.WIDTH(152))     axis_ht_upd_rsp();
 
 // Signals for registering
@@ -140,7 +140,7 @@ axi_stream #(.WIDTH(TOE_WIDTH))    axis_toe_tx_app_data();
 
 axis_meta #(.WIDTH(16))     axis_listen_port();
 axis_meta #(.WIDTH(8))      axis_listen_port_status();
-axis_meta #(.WIDTH(48))     axis_open_connection();
+axis_meta #(.WIDTH(56))     axis_open_connection(); // {interface ID [49:48], port, IP address}
 axis_meta #(.WIDTH(72))     axis_open_status();
 axis_meta #(.WIDTH(16))     axis_close_connection();
 
@@ -696,13 +696,13 @@ hash_table_ip hash_table_inst (
 //   .clk(net_clk),
 //   .probe0(axis_ht_lup_req.valid), // 1
 //   .probe1(axis_ht_lup_req.ready), // 1
-//   .probe2(axis_ht_lup_req.data), // 96
+//   .probe2(axis_ht_lup_req.data), // 104
 //   .probe3(axis_ht_lup_rsp.valid), // 1
 //   .probe4(axis_ht_lup_rsp.ready), // 1
 //   .probe5(axis_ht_lup_rsp.data), // 120
 //   .probe6(axis_ht_upd_req.valid), // 1
 //   .probe7(axis_ht_upd_req.ready), // 1
-//   .probe8(axis_ht_upd_req.data), // 144
+//   .probe8(axis_ht_upd_req.data), // 152
 //   .probe9(axis_ht_upd_rsp.valid), // 1
 //   .probe10(axis_ht_upd_rsp.ready), // 1
 //   .probe11(axis_ht_upd_rsp.data) //152
@@ -964,7 +964,7 @@ axis_register_slice_8 port_status_slice (
   .m_axis_tdata(m_axis_listen_port_status.data)    // output wire [7 : 0] m_axis_tdata
 );
 
-axis_register_slice_48 open_connection_slice (
+axis_register_slice_56 open_connection_slice (
   .aclk(net_clk),                    // input wire aclk
   .aresetn(net_aresetn_rr),              // input wire aresetn
   .s_axis_tvalid(s_axis_open_connection.valid),  // input wire s_axis_tvalid

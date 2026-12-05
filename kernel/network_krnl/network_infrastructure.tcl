@@ -72,6 +72,9 @@ set_property -dict [list CONFIG.TDATA_NUM_BYTES {4} CONFIG.Component_Name {axis_
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_48 
 set_property -dict [list CONFIG.TDATA_NUM_BYTES {6} CONFIG.Component_Name {axis_register_slice_48}] [get_ips axis_register_slice_48]
 
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_56
+set_property -dict [list CONFIG.TDATA_NUM_BYTES {7} CONFIG.Component_Name {axis_register_slice_56}] [get_ips axis_register_slice_56]
+
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_72
 set_property -dict [list CONFIG.TDATA_NUM_BYTES {9} CONFIG.Component_Name {axis_register_slice_72}] [get_ips axis_register_slice_72]
 
@@ -151,6 +154,9 @@ set_property -dict [list CONFIG.Component_Name {axis_interconnect_512_1to2} CONF
 
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_meta_56_0
 set_property -dict [list CONFIG.TDATA_NUM_BYTES {7} CONFIG.REG_CONFIG {8} CONFIG.Component_Name {axis_register_slice_meta_56_0}] [get_ips axis_register_slice_meta_56_0]
+
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_meta_40_0
+set_property -dict [list CONFIG.TDATA_NUM_BYTES {5} CONFIG.REG_CONFIG {8} CONFIG.Component_Name {axis_register_slice_meta_40_0}] [get_ips axis_register_slice_meta_40_0]
 
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_meta_32_0
 set_property -dict [list CONFIG.TDATA_NUM_BYTES {4} CONFIG.REG_CONFIG {8} CONFIG.Component_Name {axis_register_slice_meta_32_0}] [get_ips axis_register_slice_meta_32_0]

@@ -70,6 +70,10 @@ module network_control_s_axi
     output wire [31:0]                   ip_addr,
     output wire [31:0]                   board_number,
     output wire [31:0]                   arp,
+    // multiple local interfaces: IP address of interface 1..3 (0: ip_addr + i)
+    // and MAC address of interface 1..3 (0: MAC of interface 0 + i)
+    output wire [3*32-1:0]               if_ip_addr,
+    output wire [3*48-1:0]               if_mac_addr,
     output wire [63:0]                   axi00_ptr0,
     output wire [63:0]                   axi01_ptr0
 );
@@ -111,26 +115,43 @@ module network_control_s_axi
 // 0x38 : Data signal of axi01_ptr0
 //        bit 31~0 - axi01_ptr0[63:32] (Read/Write)
 // 0x3c : reserved
+// 0x40 : IP address of interface 1, same format as ip_addr (0: ip_addr + 1)
+// 0x48 : IP address of interface 2 (0: ip_addr + 2)
+// 0x50 : IP address of interface 3 (0: ip_addr + 3)
+// 0x58 : MAC address of interface 1, bit 31~0  (aa:bb:cc:dd:ee:ff -> 0xccddeeff)
+// 0x60 : MAC address of interface 1, bit 47~32 (aa:bb:cc:dd:ee:ff -> 0xaabb)
+//        all 0: MAC address of interface 0 + 1
+// 0x68, 0x70 : MAC address of interface 2 (0: MAC address of interface 0 + 2)
+// 0x78, 0x80 : MAC address of interface 3 (0: MAC address of interface 0 + 3)
 // (SC = Self Clear, COR = Clear on Read, TOW = Toggle on Write, COH = Clear on Handshake)
 
 //------------------------Parameter----------------------
 localparam
-    ADDR_AP_CTRL             = 6'h00,
-    ADDR_GIE                 = 6'h04,
-    ADDR_IER                 = 6'h08,
-    ADDR_ISR                 = 6'h0c,
-    ADDR_IP_ADDR_DATA_0      = 6'h10,
-    ADDR_IP_ADDR_CTRL        = 6'h14,
-    ADDR_BOARD_NUMBER_DATA_0 = 6'h18,
-    ADDR_BOARD_NUMBER_CTRL   = 6'h1c,
-    ADDR_ARP_DATA_0          = 6'h20,
-    ADDR_ARP_CTRL            = 6'h24,
-    ADDR_AXI00_PTR0_DATA_0   = 6'h28,
-    ADDR_AXI00_PTR0_DATA_1   = 6'h2c,
-    ADDR_AXI00_PTR0_CTRL     = 6'h30,
-    ADDR_AXI01_PTR0_DATA_0   = 6'h34,
-    ADDR_AXI01_PTR0_DATA_1   = 6'h38,
-    ADDR_AXI01_PTR0_CTRL     = 6'h3c,
+    ADDR_AP_CTRL             = 8'h00,
+    ADDR_GIE                 = 8'h04,
+    ADDR_IER                 = 8'h08,
+    ADDR_ISR                 = 8'h0c,
+    ADDR_IP_ADDR_DATA_0      = 8'h10,
+    ADDR_IP_ADDR_CTRL        = 8'h14,
+    ADDR_BOARD_NUMBER_DATA_0 = 8'h18,
+    ADDR_BOARD_NUMBER_CTRL   = 8'h1c,
+    ADDR_ARP_DATA_0          = 8'h20,
+    ADDR_ARP_CTRL            = 8'h24,
+    ADDR_AXI00_PTR0_DATA_0   = 8'h28,
+    ADDR_AXI00_PTR0_DATA_1   = 8'h2c,
+    ADDR_AXI00_PTR0_CTRL     = 8'h30,
+    ADDR_AXI01_PTR0_DATA_0   = 8'h34,
+    ADDR_AXI01_PTR0_DATA_1   = 8'h38,
+    ADDR_AXI01_PTR0_CTRL     = 8'h3c,
+    ADDR_IF1_IP_ADDR_DATA_0   = 8'h40,
+    ADDR_IF2_IP_ADDR_DATA_0   = 8'h48,
+    ADDR_IF3_IP_ADDR_DATA_0   = 8'h50,
+    ADDR_IF1_MAC_LO_DATA_0    = 8'h58,
+    ADDR_IF1_MAC_HI_DATA_0    = 8'h60,
+    ADDR_IF2_MAC_LO_DATA_0    = 8'h68,
+    ADDR_IF2_MAC_HI_DATA_0    = 8'h70,
+    ADDR_IF3_MAC_LO_DATA_0    = 8'h78,
+    ADDR_IF3_MAC_HI_DATA_0    = 8'h80,
     WRIDLE                   = 2'd0,
     WRDATA                   = 2'd1,
     WRRESP                   = 2'd2,
@@ -138,7 +159,7 @@ localparam
     RDIDLE                   = 2'd0,
     RDDATA                   = 2'd1,
     RDRESET                  = 2'd2,
-    ADDR_BITS         = 6;
+    ADDR_BITS         = 8;
 
 //------------------------Local signal-------------------
     reg  [1:0]                    wstate = WRRESET;
@@ -163,6 +184,7 @@ localparam
     reg  [1:0]                    int_isr = 2'b0;
     reg  [31:0]                   int_ip_addr = 'b0;
     reg  [31:0]                   int_board_number = 'b0;
+    reg  [31:0]                   int_if_reg [0:8];
     reg  [31:0]                   int_arp = 'b0;
     reg  [63:0]                   int_axi00_ptr0 = 'b0;
     reg  [63:0]                   int_axi01_ptr0 = 'b0;
@@ -284,6 +306,33 @@ always @(posedge ACLK) begin
                 ADDR_ARP_DATA_0: begin
                     rdata <= int_arp[31:0];
                 end
+                ADDR_IF1_IP_ADDR_DATA_0: begin
+                    rdata <= int_if_reg[0];
+                end
+                ADDR_IF2_IP_ADDR_DATA_0: begin
+                    rdata <= int_if_reg[1];
+                end
+                ADDR_IF3_IP_ADDR_DATA_0: begin
+                    rdata <= int_if_reg[2];
+                end
+                ADDR_IF1_MAC_LO_DATA_0: begin
+                    rdata <= int_if_reg[3];
+                end
+                ADDR_IF1_MAC_HI_DATA_0: begin
+                    rdata <= int_if_reg[4];
+                end
+                ADDR_IF2_MAC_LO_DATA_0: begin
+                    rdata <= int_if_reg[5];
+                end
+                ADDR_IF2_MAC_HI_DATA_0: begin
+                    rdata <= int_if_reg[6];
+                end
+                ADDR_IF3_MAC_LO_DATA_0: begin
+                    rdata <= int_if_reg[7];
+                end
+                ADDR_IF3_MAC_HI_DATA_0: begin
+                    rdata <= int_if_reg[8];
+                end
                 ADDR_AXI00_PTR0_DATA_0: begin
                     rdata <= int_axi00_ptr0[31:0];
                 end
@@ -308,6 +357,8 @@ assign ap_start     = int_ap_start;
 assign ip_addr      = int_ip_addr;
 assign board_number = int_board_number;
 assign arp          = int_arp;
+assign if_ip_addr   = {int_if_reg[2], int_if_reg[1], int_if_reg[0]};
+assign if_mac_addr  = {int_if_reg[8][15:0], int_if_reg[7], int_if_reg[6][15:0], int_if_reg[5], int_if_reg[4][15:0], int_if_reg[3]};
 assign axi00_ptr0   = int_axi00_ptr0;
 assign axi01_ptr0   = int_axi01_ptr0;
 // int_ap_start
@@ -413,6 +464,28 @@ always @(posedge ACLK) begin
     else if (ACLK_EN) begin
         if (w_hs && waddr == ADDR_IP_ADDR_DATA_0)
             int_ip_addr[31:0] <= (WDATA[31:0] & wmask) | (int_ip_addr[31:0] & ~wmask);
+    end
+end
+
+// int_if_reg: addresses of the interfaces 1..3
+wire [ADDR_BITS-1:0] if_reg_addr [0:8];
+assign if_reg_addr[0] = ADDR_IF1_IP_ADDR_DATA_0;
+assign if_reg_addr[1] = ADDR_IF2_IP_ADDR_DATA_0;
+assign if_reg_addr[2] = ADDR_IF3_IP_ADDR_DATA_0;
+assign if_reg_addr[3] = ADDR_IF1_MAC_LO_DATA_0;
+assign if_reg_addr[4] = ADDR_IF1_MAC_HI_DATA_0;
+assign if_reg_addr[5] = ADDR_IF2_MAC_LO_DATA_0;
+assign if_reg_addr[6] = ADDR_IF2_MAC_HI_DATA_0;
+assign if_reg_addr[7] = ADDR_IF3_MAC_LO_DATA_0;
+assign if_reg_addr[8] = ADDR_IF3_MAC_HI_DATA_0;
+always @(posedge ACLK) begin
+    for (int i = 0; i < 9; i++) begin
+        if (ARESET)
+            int_if_reg[i] <= 0;
+        else if (ACLK_EN) begin
+            if (w_hs && waddr == if_reg_addr[i])
+                int_if_reg[i] <= (WDATA[31:0] & wmask) | (int_if_reg[i] & ~wmask);
+        end
     end
 end
 
