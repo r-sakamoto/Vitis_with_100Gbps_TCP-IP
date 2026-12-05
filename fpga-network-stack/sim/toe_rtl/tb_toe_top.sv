@@ -34,8 +34,27 @@ module tb_toe_top;
   localparam int  MSS        = 1460;
 
   // IPs in "display" order (10.0.0.2 = 32'h0A000002)
-  localparam bit [31:0] TOE_IP  = 32'h0A000002;   // 10.0.0.2
+  // The TOE serves four local interfaces. Three of the addresses are
+  // consecutive, the fourth is unrelated: any four addresses may be set.
+  localparam int NUM_IF = 4;
+  localparam bit [31:0] IF_IP [NUM_IF] = '{32'h0A000002,    // if 0: 10.0.0.2
+                                           32'h0A000003,    // if 1: 10.0.0.3
+                                           32'h0A000004,    // if 2: 10.0.0.4
+                                           32'hC0A8054D};   // if 3: 192.168.5.77
   localparam bit [31:0] PEER_IP = 32'h0A000001;   // 10.0.0.1
+  // Interface the single connection tests run on: plusarg IFID=<0..3>, so
+  // that the whole suite can be repeated on any interface. TOE_IP is the
+  // address of that interface.
+  int        tb_ifid = 0;
+  bit [31:0] TOE_IP  = IF_IP[0];
+  // While set, everything the TOE says must belong to interface tb_ifid:
+  // the source address of its packets and the interface ID in the session
+  // IDs of notifications, open responses and rx meta data. The multi
+  // interface tests clear it and check per connection.
+  bit        tb_if_strict = 1;
+  // the application session ID carries the interface ID in its upper 2 bits
+  function automatic bit [1:0]  sid_if (input bit [15:0] sid); return sid[15:14]; endfunction
+  function automatic bit [13:0] sid_idx(input bit [15:0] sid); return sid[13:0];  endfunction
 
   // toe_top myIpAddress input is wire-order, byte0 = LSB
   function automatic bit [31:0] ip_to_le(input bit [31:0] ip);
@@ -84,9 +103,10 @@ module tb_toe_top;
   reg  [15:0] axis_max_data_count = 16'd1024;
 `endif
   // session lookup
-  wire [95:0]  lup_req_tdata;  wire lup_req_tvalid;  reg lup_req_tready;
+  // (the key is 66 bits: {interface ID, their port, my port, their IP})
+  wire [103:0] lup_req_tdata;  wire lup_req_tvalid;  reg lup_req_tready;
   reg  [119:0] lup_rsp_tdata;  reg  lup_rsp_tvalid;  wire lup_rsp_tready;
-  wire [143:0] upd_req_tdata;  wire upd_req_tvalid;  reg upd_req_tready;
+  wire [151:0] upd_req_tdata;  wire upd_req_tvalid;  reg upd_req_tready;
   reg  [151:0] upd_rsp_tdata;  reg  upd_rsp_tvalid;  wire upd_rsp_tready;
   // app interface
   reg  [15:0] listen_req_tdata; reg listen_req_tvalid; wire listen_req_tready;
@@ -96,7 +116,7 @@ module tb_toe_top;
   wire [15:0] rxrsp_meta_tdata; wire rxrsp_meta_tvalid; reg rxrsp_meta_tready;
   wire [63:0] rxrsp_tdata; wire [7:0] rxrsp_tkeep, rxrsp_tstrb; wire rxrsp_tlast;
   wire        rxrsp_tvalid; reg rxrsp_tready;
-  reg  [47:0] open_req_tdata; reg open_req_tvalid; wire open_req_tready;
+  reg  [55:0] open_req_tdata; reg open_req_tvalid; wire open_req_tready;
   wire [71:0] open_rsp_tdata; wire open_rsp_tvalid; reg open_rsp_tready;
   reg  [15:0] close_req_tdata; reg close_req_tvalid; wire close_req_tready;
   reg  [31:0] txmeta_tdata; reg txmeta_tvalid; wire txmeta_tready;
@@ -158,7 +178,7 @@ module tb_toe_top;
     .s_axis_tx_data_req_TSTRB(txdata_tstrb), .s_axis_tx_data_req_TLAST(txdata_tlast),
     .s_axis_tx_data_req_TVALID(txdata_tvalid), .s_axis_tx_data_req_TREADY(txdata_tready),
     .m_axis_tx_data_rsp_TDATA(txrsp_tdata), .m_axis_tx_data_rsp_TVALID(txrsp_tvalid), .m_axis_tx_data_rsp_TREADY(txrsp_tready),
-    .myIpAddress(ip_to_le(TOE_IP)),
+    .myIpAddress({ip_to_le(IF_IP[3]), ip_to_le(IF_IP[2]), ip_to_le(IF_IP[1]), ip_to_le(IF_IP[0])}),
     .regSessionCount(regSessionCount), .regSessionCount_ap_vld(regSessionCount_ap_vld)
   );
 
@@ -193,7 +213,7 @@ module tb_toe_top;
   // Session lookup CAM model
   // key = {theirPort[63:48], myPort[47:32], theirIp[31:0]} (LSB-first packing)
   //---------------------------------------------------------------------------
-  bit [15:0] cam [bit [63:0]];
+  bit [15:0] cam [bit [65:0]];
   int cam_delete_count = 0;
   int cam_insert_count = 0;
 
@@ -204,24 +224,24 @@ module tb_toe_top;
     forever begin
       @(posedge ap_clk);
       if (ap_rst_n && lup_req_tvalid && lup_req_tready) begin
-        bit [63:0] key; bit [31:0] src; bit [119:0] rsp;
-        key = lup_req_tdata[63:0];
-        src = lup_req_tdata[95:64];
+        bit [65:0] key; bit [31:0] src; bit [119:0] rsp;
+        key = lup_req_tdata[65:0];
+        src = lup_req_tdata[97:66];
         lup_req_tready <= 0;
         repeat (2) @(posedge ap_clk);
         rsp = '0;
-        rsp[63:0] = key;
+        rsp[65:0] = key;
         if (cam.exists(key)) begin
-          rsp[79:64] = cam[key];
-          rsp[80]    = 1'b1;
+          rsp[81:66] = cam[key];
+          rsp[82]    = 1'b1;
         end
-        rsp[112:81] = src;
+        rsp[114:83] = src;
         lup_rsp_tdata  <= rsp;
         lup_rsp_tvalid <= 1;
         do @(posedge ap_clk); while (!lup_rsp_tready);
         lup_rsp_tvalid <= 0;
         lup_req_tready <= 1;
-        tb_info($sformatf("CAM LOOKUP key=%h hit=%0d id=%0d", key, rsp[80], rsp[79:64]));
+        tb_info($sformatf("CAM LOOKUP key=%h hit=%0d id=%0d", key, rsp[82], rsp[81:66]));
       end
     end
   end
@@ -233,11 +253,11 @@ module tb_toe_top;
     forever begin
       @(posedge ap_clk);
       if (ap_rst_n && upd_req_tvalid && upd_req_tready) begin
-        bit [31:0] op, src; bit [63:0] key; bit [15:0] value; bit [151:0] rsp;
+        bit [31:0] op, src; bit [65:0] key; bit [15:0] value; bit [151:0] rsp;
         op    = upd_req_tdata[31:0];
-        key   = upd_req_tdata[95:32];
-        value = upd_req_tdata[111:96];
-        src   = upd_req_tdata[143:112];
+        key   = upd_req_tdata[97:32];
+        value = upd_req_tdata[113:98];
+        src   = upd_req_tdata[145:114];
         upd_req_tready <= 0;
         if (op == 0) begin cam[key] = value; cam_insert_count++; end   // INSERT
         else begin
@@ -247,10 +267,10 @@ module tb_toe_top;
         repeat (2) @(posedge ap_clk);
         rsp = '0;
         rsp[31:0]    = op;
-        rsp[95:32]   = key;
-        rsp[111:96]  = value;
-        rsp[112]     = 1'b1;   // success
-        rsp[144:113] = src;
+        rsp[97:32]   = key;
+        rsp[113:98]  = value;
+        rsp[114]     = 1'b1;   // success
+        rsp[146:115] = src;
         upd_rsp_tdata  <= rsp;
         upd_rsp_tvalid <= 1;
         do @(posedge ap_clk); while (!upd_rsp_tready);
@@ -521,8 +541,10 @@ module tb_toe_top;
         n.dstPort   = notif_tdata[79:64];
         n.closed    = notif_tdata[80];
         notif_q.push_back(n);
-        tb_info($sformatf("APP notification: sid=%0d len=%0d ip=%h port=%0d closed=%0d",
-                          n.sessionID, n.length, n.ipAddress, n.dstPort, n.closed));
+        tb_info($sformatf("APP notification: if=%0d sid=%0d len=%0d ip=%h port=%0d closed=%0d",
+                          sid_if(n.sessionID), sid_idx(n.sessionID), n.length, n.ipAddress, n.dstPort, n.closed));
+        if (tb_if_strict && sid_if(n.sessionID) != tb_ifid)
+          tb_error($sformatf("notification carries interface %0d, expected %0d", sid_if(n.sessionID), tb_ifid));
       end
       if (open_rsp_tvalid && open_rsp_tready) begin
         openrsp_t o;
@@ -531,7 +553,9 @@ module tb_toe_top;
         o.ip        = open_rsp_tdata[55:24];
         o.port      = open_rsp_tdata[71:56];
         openrsp_q.push_back(o);
-        tb_info($sformatf("APP openConnRsp: sid=%0d success=%0d", o.sessionID, o.success));
+        tb_info($sformatf("APP openConnRsp: if=%0d sid=%0d success=%0d", sid_if(o.sessionID), sid_idx(o.sessionID), o.success));
+        if (tb_if_strict && sid_if(o.sessionID) != tb_ifid)
+          tb_error($sformatf("openConnRsp carries interface %0d, expected %0d", sid_if(o.sessionID), tb_ifid));
       end
       if (txrsp_tvalid && txrsp_tready) begin
         txrsp_t t;
@@ -541,8 +565,11 @@ module tb_toe_top;
         t.error           = txrsp_tdata[63:62];
         txrsp_q.push_back(t);
       end
-      if (rxrsp_meta_tvalid && rxrsp_meta_tready)
+      if (rxrsp_meta_tvalid && rxrsp_meta_tready) begin
         rxmeta_q.push_back(rxrsp_meta_tdata);
+        if (tb_if_strict && sid_if(rxrsp_meta_tdata) != tb_ifid)
+          tb_error($sformatf("rxDataRspMeta carries interface %0d, expected %0d", sid_if(rxrsp_meta_tdata), tb_ifid));
+      end
       if (listen_rsp_tvalid && listen_rsp_tready)
         listen_rsp_q.push_back(listen_rsp_tdata[0]);
     end
@@ -579,6 +606,8 @@ module tb_toe_top;
         net_pkts.push_back(p);
         print_pkt("DUT->NET", p);
         check_tcp_checksum(p);
+        if (tb_if_strict && f_src_ip(p) != TOE_IP)
+          tb_error($sformatf("packet from %h, expected the address of interface %0d (%h)", f_src_ip(p), tb_ifid, TOE_IP));
       end
     end
   end
@@ -1099,9 +1128,12 @@ module tb_toe_top;
     end
   endtask
 
-  task automatic app_open(input bit [31:0] ip_le, input bit [15:0] port);
+  // opens from interface ifid (default: the interface the test runs on)
+  task automatic app_open(input bit [31:0] ip_le, input bit [15:0] port, input int ifid = -1);
+    open_req_tdata        <= '0;
     open_req_tdata[31:0]  <= ip_le;
     open_req_tdata[47:32] <= port;
+    open_req_tdata[49:48] <= (ifid < 0) ? tb_ifid[1:0] : ifid[1:0];
     open_req_tvalid <= 1;
     do @(posedge ap_clk); while (!open_req_tready);
     open_req_tvalid <= 0;
@@ -1147,6 +1179,7 @@ module tb_toe_top;
     tb_check(f_ack(p) == peer_seq + 1, $sformatf("SYN-ACK ack=%0d expected %0d", f_ack(p), peer_seq+1));
     tb_check(f_src_port(p) == lport, "SYN-ACK src port");
     tb_check(f_dst_port(p) == rport, "SYN-ACK dst port");
+    tb_check(f_src_ip(p) == TOE_IP, $sformatf("SYN-ACK src ip %h expected %h", f_src_ip(p), TOE_IP));
     toe_iss  = f_seq(p);
     peer_ack = toe_iss + 1;
     peer_seq = peer_seq + 1;
@@ -1951,7 +1984,7 @@ module tb_toe_top;
     expect_flags(F_ACK, "ACK of 8B", p, 400000, 0);
 
     // IW10 = 14600, plus one slow-start increment from the handshake ACK
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 14600 + 1460, $sformatf("initial cwnd=%0d expected 16060 (IW10 + handshake ACK)", cw));
 
     // 8 x 1400B in flight
@@ -1974,7 +2007,7 @@ module tb_toe_top;
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0_seq + 1400, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 16060 + 1460, $sformatf("cwnd=%0d expected 17520 after slow-start +MSS", cw));
 
     // 3 duplicate ACKs -> fast recovery entry
@@ -1984,8 +2017,8 @@ module tb_toe_top;
       repeat (100) @(posedge ap_clk);
     end
     repeat (3000) @(posedge ap_clk);
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
-    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
+    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(ssth == 4900, $sformatf("ssthresh=%0d expected 4900 (flight 9800 / 2)", ssth));
     tb_check(cw == 9280, $sformatf("cwnd=%0d expected 9280 (ssthresh + 3*MSS) on recovery entry", cw));
 
@@ -1993,14 +2026,14 @@ module tb_toe_top;
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0_seq + 1400, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 10740, $sformatf("cwnd=%0d expected 10740 (inflation +MSS)", cw));
 
     // full ACK -> recovery exit, cwnd deflates to ssthresh
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0_seq + 11200, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 4900, $sformatf("cwnd=%0d expected 4900 (deflated to ssthresh)", cw));
 
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
@@ -2953,7 +2986,7 @@ module tb_toe_top;
     // (A) whitebox: the idle counter counts down while the session is quiet
     // and is reloaded by any received in-window segment
     repeat (1_500_000) @(posedge ap_clk);
-    ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid];
+    ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid_idx(sid)];
     ka_time = ka_raw[31:0];
     tb_check(ka_raw[35], "keepalive entry active");
     tb_check(ka_time > 32'd7000 && ka_time < 32'd8500,
@@ -2964,7 +2997,7 @@ module tb_toe_top;
     wait_notif(n, 100000, ok);   // consume the data notification of the 2nd 8B
     tb_check(ok, "2nd data notification");
     repeat (5000) @(posedge ap_clk);
-    ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid];
+    ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid_idx(sid)];
     ka_time = ka_raw[31:0];
     tb_check(ka_time > 32'd9000,
              $sformatf("idle counter reloaded by rx activity (time=%0d)", ka_time));
@@ -2995,7 +3028,7 @@ module tb_toe_top;
       t_prev = t_now;
       tb_info($sformatf("keepalive probe %0d seq=%0d", k, f_seq(p)));
       // whitebox: probe counter tracks the unanswered probes
-      ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid];
+      ka_raw = dut.keepalive_timer_U0.keepaliveTimerTable_U.ram[sid_idx(sid)];
       tb_check(ka_raw[34:32] == k[2:0], $sformatf("probe counter == %0d", k));
     end
 
@@ -3527,7 +3560,7 @@ module tb_toe_top;
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0_seq + 11200, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 4900, $sformatf("cwnd=%0d expected 4900 after recovery exit", cw));
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
 
@@ -3547,7 +3580,7 @@ module tb_toe_top;
       net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                         peer_seq, d_seq + 1460, F_ACK, peer_win, no_bytes(), no_bytes()));
       repeat (3000) @(posedge ap_clk);
-      cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+      cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
       tb_check(cw == exp_cw[k], $sformatf("CA step %0d: cwnd=%0d expected %0d", k, cw, exp_cw[k]));
     end
     repeat (2000) @(posedge ap_clk);
@@ -3770,7 +3803,7 @@ module tb_toe_top;
       if (!ok) begin tb_error("timeout waiting for data segment"); return; end
       if (f_payload_len(p) == 1000) begin d0_seq = f_seq(p); got = 1; end
     end
-    cw0 = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw0 = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
 
     // 3 same-ack ACKs with a CHANGING advertised window -> window updates
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
@@ -3786,7 +3819,7 @@ module tb_toe_top;
     wait_pkt(p, 30000, ok);
     if (ok && f_payload_len(p) == 1000) got = 1;
     tb_check(!got, "no fast retransmit on pure window updates");
-    cw1 = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw1 = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw1 == cw0, $sformatf("cwnd unchanged (%0d vs %0d)", cw1, cw0));
 
     // 3 REAL duplicate ACKs (same ack, same window) -> fast retransmit
@@ -4155,8 +4188,8 @@ module tb_toe_top;
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0 + 1400, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw0   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
-    ssth0 = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    cw0   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
+    ssth0 = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
 
     // 3 duplicate ACKs -> fast recovery (retransmits from d0+1400)
     for (int i = 0; i < 3; i++) begin
@@ -4165,13 +4198,13 @@ module tb_toe_top;
       repeat (100) @(posedge ap_clk);
     end
     repeat (3000) @(posedge ap_clk);
-    ssthr = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    ssthr = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
     tb_check(ssthr == 4900, $sformatf("ssthresh=%0d expected 4900 on recovery entry", ssthr));
     // full ACK ends the recovery: cwnd deflates to ssthresh
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0 + 11200, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cwr = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cwr = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cwr == 4900, $sformatf("cwnd=%0d expected 4900 after recovery", cwr));
 
     // D-SACK of a later segment: no undo
@@ -4179,8 +4212,8 @@ module tb_toe_top;
                       peer_seq, d0 + 11200, F_ACK, peer_win,
                       sack_opt(d0 + 2800, d0 + 4200), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
     tb_check(cw == cwr && ssth == ssthr,
              $sformatf("D-SACK of another range keeps cwnd=%0d ssthresh=%0d", cw, ssth));
 
@@ -4189,13 +4222,13 @@ module tb_toe_top;
                       peer_seq, d0 + 11200, F_ACK, peer_win,
                       sack_opt(d0 + 1400, d0 + 2800), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
     tb_check(cw == cw0, $sformatf("undo restores cwnd=%0d expected %0d", cw, cw0));
     tb_check(ssth == ssth0, $sformatf("undo restores ssthresh=%0d expected %0d", ssth, ssth0));
 
     // the undo is applied once
-    tb_check(dut.tx_sar_table_U0.tx_table_undoValid_U.ram[sid] == 0, "undo state cleared");
+    tb_check(dut.tx_sar_table_U0.tx_table_undoValid_U.ram[sid_idx(sid)] == 0, "undo state cleared");
 
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
     repeat (2000) @(posedge ap_clk);
@@ -4292,9 +4325,9 @@ module tb_toe_top;
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0 + 1400, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw0   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
-    ssth0 = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
-    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid] == d0 + 1400, "snd_una advanced");
+    cw0   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
+    ssth0 = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
+    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid_idx(sid)] == d0 + 1400, "snd_una advanced");
 
     // --- 3 dup ACKs, SACK block straddling 2^32 -> selective retransmit ---
     for (int i = 0; i < 3; i++) begin
@@ -4324,16 +4357,16 @@ module tb_toe_top;
       rt_bytes += f_payload_len(p);
       nseg++;
     end
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
     tb_check(ssth == 4900, $sformatf("ssthresh=%0d expected 4900", ssth));
 
     // --- full ACK ends the recovery ---
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0 + 11200, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 4900, $sformatf("cwnd=%0d expected 4900 after recovery", cw));
-    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid] == d0 + 11200, "snd_una past the wrap");
+    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid_idx(sid)] == d0 + 11200, "snd_una past the wrap");
 
     // --- D-SACK of the first retransmitted segment (below the ACK, across
     // the wrap) undoes the reduction ---
@@ -4341,8 +4374,8 @@ module tb_toe_top;
                       peer_seq, d0 + 11200, F_ACK, peer_win,
                       sack_opt(d0 + 1400, d0 + 2800), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
     tb_check(cw == cw0 && ssth == ssth0,
              $sformatf("D-SACK undo cwnd=%0d ssthresh=%0d expected %0d/%0d", cw, ssth, cw0, ssth0));
 
@@ -4353,7 +4386,7 @@ module tb_toe_top;
     expect_flags(F_ACK, "challenge ACK for ACK above snd_nxt", p, 200000, 0);
     if (err_count) return;
     tb_check(f_seq(p) == d0 + 11200, "challenge ACK seq = snd_nxt");
-    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid] == d0 + 11200, "snd_una unchanged");
+    tb_check(dut.tx_sar_table_U0.tx_table_ackd_V_U.ram[sid_idx(sid)] == d0 + 11200, "snd_una unchanged");
 
     // --- new data after the wrap goes out at snd_nxt ---
     pay = gen_payload(600, 8'h90);
@@ -4438,8 +4471,8 @@ module tb_toe_top;
       nseg++;
     end
     repeat (3000) @(posedge ap_clk);
-    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid];
-    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    ssth = dut.tx_sar_table_U0.tx_table_slowstart_threshold_V_U.ram[sid_idx(sid)];
+    cw   = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(ssth == 5600 && cw == 9980,
              $sformatf("recovery entry ssthresh=%0d cwnd=%0d expected 5600/9980", ssth, cw));
     tb_check(rt_end == 5840, $sformatf("first burst ends at %0d expected 5840 (4 x MSS)", rt_end));
@@ -4455,9 +4488,9 @@ module tb_toe_top;
       if (f_payload_len(p) > 0) got++;
     end
     tb_check(got == 0, $sformatf("no retransmission on a partial ACK inside the burst (%0d sent)", got));
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 10040, $sformatf("partial ACK cwnd=%0d expected 10040 (9980-1400+1460)", cw));
-    tb_check(dut.tx_sar_table_U0.tx_table_fastRetransmitted_U.ram[sid] == 1, "still in recovery");
+    tb_check(dut.tx_sar_table_U0.tx_table_fastRetransmitted_U.ram[sid_idx(sid)] == 1, "still in recovery");
 
     // partial ACK covering the burst: next burst from 5840 up to snd_nxt
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
@@ -4479,16 +4512,16 @@ module tb_toe_top;
       rt_end = soff + f_payload_len(p);
     end
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 7060, $sformatf("partial ACK cwnd=%0d expected 7060 (10040-4440+1460)", cw));
 
     // full ACK: recovery ends, cwnd = ssthresh
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, d0 + 11200, F_ACK, peer_win, no_bytes(), no_bytes()));
     repeat (3000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 5600, $sformatf("full ACK cwnd=%0d expected 5600 (ssthresh)", cw));
-    tb_check(dut.tx_sar_table_U0.tx_table_fastRetransmitted_U.ram[sid] == 0, "recovery ended");
+    tb_check(dut.tx_sar_table_U0.tx_table_fastRetransmitted_U.ram[sid_idx(sid)] == 0, "recovery ended");
 
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
     repeat (2000) @(posedge ap_clk);
@@ -4831,7 +4864,7 @@ module tb_toe_top;
     if (err_count) return;
     wait_notif(n, 200000, ok); // closed notification
     repeat (2000) @(posedge ap_clk);
-    tb_check(dut.close_timer_U0.closeTimerTable_U.ram[sid][32] == 1'b1,
+    tb_check(dut.close_timer_U0.closeTimerTable_U.ram[sid_idx(sid)][32] == 1'b1,
              "TIME_WAIT timer running");
   endtask
 
@@ -4859,7 +4892,7 @@ module tb_toe_top;
     expect_flags(F_ACK, $sformatf("%s: ACK of new data", what), p, 400000, 0);
     if (err_count) return;
     tb_check(f_ack(p) == peer_seq, $sformatf("%s: ack=%0d expected %0d", what, f_ack(p), peer_seq));
-    tb_check(dut.close_timer_U0.closeTimerTable_U.ram[sid][32] == 1'b0,
+    tb_check(dut.close_timer_U0.closeTimerTable_U.ram[sid_idx(sid)][32] == 1'b0,
              $sformatf("%s: TIME_WAIT timer cancelled", what));
   endtask
 
@@ -5103,7 +5136,7 @@ module tb_toe_top;
     expect_flags(F_ACK, "ACK of 8B", p, 400000, 0);
     if (err_count) return;
 
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 16060, $sformatf("cwnd=%0d expected 16060 (> IW) before idle", cw));
 
     // idle well past the scaled threshold, nothing outstanding
@@ -5120,7 +5153,7 @@ module tb_toe_top;
       if (f_payload_len(p) == 100) got = 1;
     end
     repeat (2000) @(posedge ap_clk);
-    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid];
+    cw = dut.tx_sar_table_U0.tx_table_cong_window_V_U.ram[sid_idx(sid)];
     tb_check(cw == 14600, $sformatf("cwnd=%0d expected 14600 (restart window) after idle", cw));
     net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
                       peer_seq, f_seq(p) + 100, F_ACK, peer_win, no_bytes(), no_bytes()));
@@ -5187,6 +5220,323 @@ module tb_toe_top;
     repeat (2000) @(posedge ap_clk);
   endtask
 
+
+  //---------------------------------------------------------------------------
+  // Multiple local interfaces (4 IP addresses on one core)
+  //---------------------------------------------------------------------------
+  // waits for the next packet of the TOE that carries payload
+  task automatic wait_data_pkt(output bytes_t p, input string what);
+    bit ok;
+    forever begin
+      wait_pkt(p, 200000, ok);
+      if (!ok) begin
+        tb_error($sformatf("timeout waiting for %s", what));
+        return;
+      end
+      if (f_payload_len(p) != 0) return;
+    end
+  endtask
+
+  // One connection per interface, all with the same peer address, peer port
+  // and local port: only the local address tells them apart. Checks that
+  //  - each is its own session and answers from its own address
+  //  - notifications, rx meta data and open responses carry the interface ID
+  //    in sessionID[15:14]
+  //  - tx, rx and close requests work with and without the interface ID in
+  //    the session ID
+  //  - an active open leaves from the interface of the request
+  task automatic test_multi_if();
+    bytes_t p, pay;
+    bit ok;
+    notif_t n;
+    byte unsigned rdata[$];
+    txrsp_t rsp;
+    openrsp_t orsp;
+    int nn;
+    bit [15:0] sid  [NUM_IF];
+    bit [31:0] pseq [NUM_IF];
+    bit [31:0] pack [NUM_IF];
+    bit [15:0] eport[NUM_IF];
+    bit [15:0] h;
+
+    tb_if_strict = 0;
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80) accepted");
+
+    // --- passive open on every interface: same peer, same ports ---
+    for (int k = 0; k < NUM_IF; k++) begin
+      TOE_IP = IF_IP[k];
+      do_passive_handshake(16'd80, 16'd41000, 32'h1000_0000 + k * 32'h0100_0000);
+      if (err_count) return;
+      pseq[k] = peer_seq; pack[k] = peer_ack;
+    end
+    repeat (2000) @(posedge ap_clk);
+    tb_check(cam.size() == NUM_IF, $sformatf("%0d sessions in the CAM, expected %0d", cam.size(), NUM_IF));
+    tb_check(cam_insert_count == NUM_IF, "one CAM insert per interface");
+
+    // --- data to each of them (reverse order): notification with interface ID ---
+    for (int k = NUM_IF-1; k >= 0; k--) begin
+      TOE_IP = IF_IP[k];
+      peer_seq = pseq[k]; peer_ack = pack[k];
+      pay = gen_payload(40 + k, 8'h10 * (k + 1));
+      peer_send_seg(F_ACK, pay);
+      wait_notif(n, 100000, ok);
+      tb_check(ok, $sformatf("if %0d: data notification", k));
+      if (!ok) return;
+      tb_check(n.length == 40 + k, $sformatf("if %0d: notification length %0d", k, n.length));
+      tb_check(sid_if(n.sessionID) == k, $sformatf("if %0d: notification carries interface %0d", k, sid_if(n.sessionID)));
+      tb_check(n.dstPort == 80 && !n.closed, $sformatf("if %0d: notification port/closed", k));
+      sid[k] = n.sessionID;
+      pseq[k] += 40 + k;
+    end
+    for (int a = 0; a < NUM_IF; a++)
+      for (int b = a + 1; b < NUM_IF; b++)
+        tb_check(sid_idx(sid[a]) != sid_idx(sid[b]), $sformatf("if %0d and if %0d have different sessions", a, b));
+
+    // --- app reads: the request may or may not carry the interface ID, the
+    //     meta data of the response always does. Read in the order of
+    //     arrival: with RX_DDR_BYPASS the data of all sessions is in one FIFO ---
+    for (int k = NUM_IF-1; k >= 0; k--) begin
+      pay = gen_payload(40 + k, 8'h10 * (k + 1));
+      rxmeta_q.delete();
+      h = k[0] ? {2'b00, sid_idx(sid[k])} : sid[k];
+      app_read(h, 40 + k, rdata);
+      tb_check(rdata.size() == 40 + k, $sformatf("if %0d: app_read size %0d", k, rdata.size()));
+      for (int i = 0; i < 40 + k && i < rdata.size(); i++)
+        if (rdata[i] != pay[i]) begin
+          tb_check(0, $sformatf("if %0d: payload byte %0d mismatch", k, i));
+          break;
+        end
+      nn = 0;
+      while (rxmeta_q.size() == 0 && nn < 1000) begin @(posedge ap_clk); nn++; end
+      tb_check(rxmeta_q.size() == 1 && rxmeta_q[0] == sid[k],
+               $sformatf("if %0d: rxDataRspMeta %h expected %h", k, rxmeta_q.size() ? rxmeta_q[0] : 16'hFFFF, sid[k]));
+    end
+    flush_net(40000);
+
+    // --- app sends: leaves from the address of the session's interface;
+    //     txDataRsp echoes the session ID as given ---
+    for (int k = 0; k < NUM_IF; k++) begin
+      pay = gen_payload(100 + k, 8'h50 + k);
+      h = k[0] ? {2'b00, sid_idx(sid[k])} : sid[k];
+      app_send(h, pay, rsp);
+      tb_check(rsp.error == 0, $sformatf("if %0d: txDataRsp error %0d", k, rsp.error));
+      tb_check(rsp.sessionID == h, $sformatf("if %0d: txDataRsp session ID %h expected %h", k, rsp.sessionID, h));
+      wait_data_pkt(p, $sformatf("data from if %0d", k));
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: data src ip %h expected %h", k, f_src_ip(p), IF_IP[k]));
+      tb_check(f_dst_ip(p) == PEER_IP && f_src_port(p) == 80 && f_dst_port(p) == 16'd41000, $sformatf("if %0d: data tuple", k));
+      tb_check(f_seq(p) == pack[k], $sformatf("if %0d: data seq %0d expected %0d", k, f_seq(p), pack[k]));
+      tb_check(f_ack(p) == pseq[k], $sformatf("if %0d: data ack %0d expected %0d", k, f_ack(p), pseq[k]));
+      tb_check(f_payload_len(p) == 100 + k, $sformatf("if %0d: data length %0d", k, f_payload_len(p)));
+      begin
+        bytes_t d;
+        d = f_payload(p);
+        for (int i = 0; i < d.size() && i < pay.size(); i++)
+          if (d[i] != pay[i]) begin
+            tb_check(0, $sformatf("if %0d: tx payload byte %0d mismatch", k, i));
+            break;
+          end
+      end
+      pack[k] += 100 + k;
+      TOE_IP = IF_IP[k];
+      peer_seq = pseq[k]; peer_ack = pack[k];
+      peer_send_seg(F_ACK, no_bytes());
+    end
+    flush_net(2000);
+
+    // --- a segment for the session of interface 0 sent to the address of
+    //     interface 1 with a sequence number that only fits interface 0:
+    //     it belongs to the (other) session of interface 1 and must not
+    //     reach the application as data of either ---
+    TOE_IP = IF_IP[1];
+    peer_seq = pseq[0]; peer_ack = pack[0];
+    peer_send_seg(F_ACK, gen_payload(16, 8'hEE));
+    wait_notif(n, 20000, ok);
+    tb_check(!ok, "segment of the interface 0 session is not accepted on interface 1");
+    flush_net(20000);
+
+    // --- app closes: FIN from the right address ---
+    for (int k = 0; k < NUM_IF; k++) begin
+      h = k[0] ? sid[k] : {2'b00, sid_idx(sid[k])};
+      app_close(h);
+      TOE_IP = IF_IP[k];
+      peer_seq = pseq[k]; peer_ack = pack[k];
+      expect_flags(F_FIN, $sformatf("FIN of if %0d", k), p, 400000, 1);
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: FIN src ip %h expected %h", k, f_src_ip(p), IF_IP[k]));
+      tb_check(f_seq(p) == pack[k], $sformatf("if %0d: FIN seq", k));
+      peer_ack_fin(p);
+      if (err_count) return;
+    end
+    flush_net(2000);
+
+    // --- active open from every interface to the same peer address/port ---
+    for (int k = 0; k < NUM_IF; k++) begin
+      TOE_IP = IF_IP[k];
+      app_open(PEER_IP, 16'd60000, k);
+      expect_flags(F_SYN, $sformatf("SYN of if %0d", k), p, 100000, 0);
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: SYN src ip %h expected %h", k, f_src_ip(p), IF_IP[k]));
+      tb_check(f_dst_ip(p) == PEER_IP && f_dst_port(p) == 16'd60000, $sformatf("if %0d: SYN destination", k));
+      eport[k]  = f_src_port(p);
+      toe_port  = eport[k];
+      peer_port = 16'd60000;
+      peer_seq  = 32'h2000_0000 + k * 32'h0100_0000;
+      peer_ack  = f_seq(p) + 1;
+      net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
+                        peer_seq, peer_ack, F_SYN | F_ACK, 16'hFFFF,
+                        syn_options(1), no_bytes()));
+      peer_seq += 1;
+      expect_flags(F_ACK, "final ACK of 3WHS", p, 100000, 0);
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: 3WHS ACK src ip", k));
+      nn = 0;
+      while (openrsp_q.size() == 0 && nn < 50000) begin @(posedge ap_clk); nn++; end
+      tb_check(openrsp_q.size() > 0, $sformatf("if %0d: openConnRsp received", k));
+      if (openrsp_q.size() == 0) return;
+      orsp = openrsp_q.pop_front();
+      tb_check(orsp.success != 0, $sformatf("if %0d: openConnRsp success", k));
+      tb_check(sid_if(orsp.sessionID) == k, $sformatf("if %0d: openConnRsp carries interface %0d", k, sid_if(orsp.sessionID)));
+      // data from the peer: notification of the new session
+      peer_send_seg(F_ACK, gen_payload(8, 8'h70 + k));
+      peer_seq += 8;
+      wait_notif(n, 100000, ok);
+      tb_check(ok && n.sessionID == orsp.sessionID && n.length == 8, $sformatf("if %0d: data notification of the opened session", k));
+      // peer resets: close notification with the interface ID
+      peer_send_seg(F_RST, no_bytes());
+      wait_notif(n, 300000, ok);
+      tb_check(ok && n.closed && n.sessionID == orsp.sessionID, $sformatf("if %0d: close notification of the opened session", k));
+    end
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+
+  // waits for a packet of interface k that acknowledges ackval
+  task automatic wait_ack_from(input int k, input bit [31:0] ackval, input string what);
+    bytes_t p;
+    bit ok;
+    forever begin
+      wait_pkt(p, 400000, ok);
+      if (!ok) begin
+        tb_error($sformatf("timeout waiting for %s", what));
+        return;
+      end
+      if (f_src_ip(p) == IF_IP[k] && f_ack(p) == ackval) return;
+    end
+  endtask
+
+  // Out of order segments on all interfaces at the same time. The four
+  // connections only differ in the local address, and their segments are
+  // interleaved: segment B (behind a 1000 byte hole) goes to every interface
+  // first, then the holes are filled in another order.
+  //  RX_DDR_BYPASS=0: B is buffered per session, filling the hole delivers
+  //                   A+B of that interface and nothing of the others
+  //  RX_DDR_BYPASS=1: B is dropped and has to be sent again
+  task automatic test_multi_if_ooo();
+    bytes_t p, payA, payB;
+    bit ok;
+    notif_t n;
+    byte unsigned rdata[$];
+    bit [15:0] sid  [NUM_IF];
+    bit [31:0] base [NUM_IF];
+    bit [31:0] pack [NUM_IF];
+    int order [NUM_IF] = '{2, 0, 3, 1};
+    int rorder[NUM_IF] = '{1, 3, 0, 2};
+    int k;
+
+    tb_if_strict = 0;
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    for (int i = 0; i < NUM_IF; i++) begin
+      TOE_IP = IF_IP[i];
+      do_passive_handshake(16'd80, 16'd41002, 32'h3000_0000 + i * 32'h0010_0000);
+      if (err_count) return;
+      base[i] = peer_seq; pack[i] = peer_ack;
+    end
+    flush_net(2000);
+
+    // --- segment B of every interface arrives before its segment A ---
+    for (int i = 0; i < NUM_IF; i++) begin
+      TOE_IP = IF_IP[i];
+      peer_seq = base[i] + 1000; peer_ack = pack[i];
+      peer_send_seg(F_ACK, gen_payload(500, 8'h90 + i * 8'h13));
+      expect_flags(F_ACK, $sformatf("dup ACK of if %0d", i), p, 100000, 0);
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[i], $sformatf("if %0d: dup ACK src ip %h", i, f_src_ip(p)));
+      tb_check(f_ack(p) == base[i], $sformatf("if %0d: dup ACK ack=%0d expected %0d", i, f_ack(p), base[i]));
+    end
+    repeat (5000) @(posedge ap_clk);
+    tb_check(notif_q.size() == 0, "no notification while all holes are open");
+    flush_net(100);
+
+    // --- fill the holes in another order ---
+    for (int j = 0; j < NUM_IF; j++) begin
+      k = order[j];
+      payA = gen_payload(1000, 8'h20 + k * 8'h11);
+      payB = gen_payload(500, 8'h90 + k * 8'h13);
+      TOE_IP = IF_IP[k];
+      peer_seq = base[k]; peer_ack = pack[k];
+      peer_send_seg(F_ACK, payA);
+      wait_notif(n, 100000, ok);
+      tb_check(ok, $sformatf("if %0d: notification after segment A", k));
+      if (!ok) return;
+      tb_check(sid_if(n.sessionID) == k, $sformatf("if %0d: notification carries interface %0d", k, sid_if(n.sessionID)));
+      sid[k] = n.sessionID;
+`ifdef NO_RX_BYPASS
+      tb_check(n.length == 1500, $sformatf("if %0d: hole filled, notified %0d expected 1500", k, n.length));
+`else
+      tb_check(n.length == 1000, $sformatf("if %0d: segment A notified %0d expected 1000", k, n.length));
+      // B was dropped: send it again, now in order
+      peer_seq = base[k] + 1000;
+      peer_send_seg(F_ACK, payB);
+      wait_notif(n, 100000, ok);
+      tb_check(ok && n.length == 500 && n.sessionID == sid[k], $sformatf("if %0d: segment B notified", k));
+      // the data of all sessions is in one FIFO: read in the order of
+      // arrival, one segment per request
+      app_read(sid[k], 1000, rdata);
+      tb_check(rdata.size() == 1000, $sformatf("if %0d: app_read A size %0d", k, rdata.size()));
+      for (int i = 0; i < rdata.size(); i++)
+        if (rdata[i] != payA[i]) begin
+          tb_check(0, $sformatf("if %0d: segment A byte %0d mismatch", k, i));
+          break;
+        end
+      app_read(sid[k], 500, rdata);
+      tb_check(rdata.size() == 500, $sformatf("if %0d: app_read B size %0d", k, rdata.size()));
+      for (int i = 0; i < rdata.size(); i++)
+        if (rdata[i] != payB[i]) begin
+          tb_check(0, $sformatf("if %0d: segment B byte %0d mismatch", k, i));
+          break;
+        end
+`endif
+      wait_ack_from(k, base[k] + 1500, $sformatf("ACK of A+B from if %0d", k));
+      if (err_count) return;
+      // nothing of the other interfaces is delivered by this
+      repeat (2000) @(posedge ap_clk);
+      tb_check(notif_q.size() == 0, $sformatf("if %0d: no notification of another interface", k));
+    end
+
+`ifdef NO_RX_BYPASS
+    // --- read in yet another order: every session has its own A+B ---
+    for (int j = 0; j < NUM_IF; j++) begin
+      k = rorder[j];
+      payA = gen_payload(1000, 8'h20 + k * 8'h11);
+      payB = gen_payload(500, 8'h90 + k * 8'h13);
+      app_read(sid[k], 1500, rdata);
+      tb_check(rdata.size() == 1500, $sformatf("if %0d: app_read size %0d", k, rdata.size()));
+      for (int i = 0; i < rdata.size(); i++)
+        if (rdata[i] != (i < 1000 ? payA[i] : payB[i-1000])) begin
+          tb_check(0, $sformatf("if %0d: payload byte %0d mismatch", k, i));
+          break;
+        end
+    end
+`endif
+    for (int a = 0; a < NUM_IF; a++)
+      for (int b = a + 1; b < NUM_IF; b++)
+        tb_check(sid_idx(sid[a]) != sid_idx(sid[b]), $sformatf("if %0d and if %0d have different sessions", a, b));
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
   //---------------------------------------------------------------------------
   // Main
   //---------------------------------------------------------------------------
@@ -5198,6 +5548,13 @@ module tb_toe_top;
 
     if (!$value$plusargs("TESTNAME=%s", testname))
       testname = "passive_open";
+    if ($value$plusargs("IFID=%d", tb_ifid)) begin
+      if (tb_ifid < 0 || tb_ifid >= NUM_IF) begin
+        $display("TB-ERROR: IFID=%0d out of range", tb_ifid);
+        $finish;
+      end
+    end
+    TOE_IP = IF_IP[tb_ifid];
 
     if ($test$plusargs("DUMP")) begin
       $dumpfile("tb_toe_top.vcd");
@@ -5211,7 +5568,8 @@ module tb_toe_top;
     repeat (100) @(posedge ap_clk);
 
     $display("=====================================================");
-    $display("  TOE RTL TB - running test: %s", testname);
+    $display("  TOE RTL TB - running test: %s (interface %0d, %0d.%0d.%0d.%0d)", testname, tb_ifid,
+             TOE_IP[31:24], TOE_IP[23:16], TOE_IP[15:8], TOE_IP[7:0]);
     $display("=====================================================");
 
     case (testname)
@@ -5266,6 +5624,8 @@ module tb_toe_top;
       "dsack_undo"     : test_dsack_undo();
       "tx_seq_wrap"    : test_tx_seq_wrap();
       "newreno_partial": test_newreno_partial();
+      "multi_if"       : test_multi_if();
+      "multi_if_ooo"   : test_multi_if_ooo();
       default: tb_error($sformatf("unknown TESTNAME '%s'", testname));
     endcase
 
