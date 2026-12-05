@@ -591,7 +591,7 @@ int main(int argc, char *argv[]) {
 	stream<rtlSessionLookupRequest>		sessionLookup_req("sessionLookup_req");
 	stream<rtlSessionUpdateRequest>		sessionUpdate_req("sessionUpdate_req");
 //	stream<rtlSessionUpdateRequest>		sessionUpdate_req;
-	stream<ap_uint<16> >				listenPortReq("listenPortReq");
+	stream<listenRequest>				listenPortReq("listenPortReq");
 	stream<appReadRequest>				rxDataReq("rxDataReq");
 	stream<ipTuple>						openConnReq("openConnReq");
 	stream<ap_uint<16> >				closeConnReq("closeConnReq");

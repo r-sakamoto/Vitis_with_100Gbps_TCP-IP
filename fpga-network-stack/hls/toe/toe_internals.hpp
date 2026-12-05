@@ -164,6 +164,18 @@ struct txAppLookupQuery
 /** Written by the session lookup controller when a session is created: the
  *  interface the new session belongs to (see ifIdTable in toe.cpp).
  */
+/** Port check of the RX engine: the port has to be open on the interface
+ *  the segment is addressed to. Port in network byte order.
+ */
+struct portCheckRequest
+{
+	ap_uint<16>	port;
+	ap_uint<32>	dstIp;
+	portCheckRequest() {}
+	portCheckRequest(ap_uint<16> port, ap_uint<32> dstIp)
+		:port(port), dstIp(dstIp) {}
+};
+
 struct ifIdInsert
 {
 	ap_uint<16> sessionID;

@@ -42,39 +42,45 @@ using namespace hls;
  *  @param[out]		portTable2rxApp_listen_rsp
  *  @param[out]		pt_portCheckListening_rsp_fifo
  */
-void listening_port_table(	stream<ap_uint<16> >&	rxApp2portTable_listen_req,
-							stream<ap_uint<15> >&	pt_portCheckListening_req_fifo,
+void listening_port_table(	stream<listenRequest>&	rxApp2portTable_listen_req,
+							stream<ap_uint<15+IF_ID_BITS> >&	pt_portCheckListening_req_fifo,
 							stream<bool>&			portTable2rxApp_listen_rsp,
 							stream<bool>&			pt_portCheckListening_rsp_fifo)
 {
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
 
-	static bool listeningPortTable[32768];
+	// one table for all interfaces, indexed by {interface ID, port}: a port
+	// is open on each interface on its own
+	static bool listeningPortTable[32768*NUM_INTERFACES];
 	#pragma HLS bind_storage variable=listeningPortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=listeningPortTable inter false
 
+	listenRequest listenReq;
 	ap_uint<16> currPort;
+	ap_uint<15+IF_ID_BITS> currEntry;
 
 	if (!rxApp2portTable_listen_req.empty()) //check range, TODO make sure currPort is not equal in 2 consecutive cycles
 	{
-		rxApp2portTable_listen_req.read(currPort);
+		rxApp2portTable_listen_req.read(listenReq);
+		currPort = listenReq.port;
+		currEntry = (listenReq.ifId, currPort(14, 0));
 		if (currPort[15])
 		{
 			//bit 15 set = stop listening on port(14,0). Listen ports live in
 			//0..32767, so this was previously an always-rejected request and
 			//the encoding is backward compatible on the same AXIS interface.
-			listeningPortTable[currPort(14, 0)] = false;
+			listeningPortTable[currEntry] = false;
 			portTable2rxApp_listen_rsp.write(true);
 		}
 		//return true when the port is already open
-		else if (listeningPortTable[currPort(14, 0)])
+		else if (listeningPortTable[currEntry])
 		{
 			portTable2rxApp_listen_rsp.write(true);
 		}
 		else
 		{
-			listeningPortTable[currPort(14, 0)] = true;
+			listeningPortTable[currEntry] = true;
 			portTable2rxApp_listen_rsp.write(true);
 		}
 	}
@@ -150,10 +156,11 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 }
 
 
-void check_in_multiplexer(	stream<ap_uint<16> >&		rxEng2portTable_check_req,
-							stream<ap_uint<15> >&		pt_portCheckListening_req_fifo,
+void check_in_multiplexer(	stream<portCheckRequest>&	rxEng2portTable_check_req,
+							stream<ap_uint<15+IF_ID_BITS> >&	pt_portCheckListening_req_fifo,
 							stream<ap_uint<15> >&		pt_portCheckUsed_req_fifo,
-							stream<bool>&				pt_dstFifoOut)
+							stream<bool>&				pt_dstFifoOut,
+							ap_uint<32*NUM_INTERFACES>	myIpAddress)
 {
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
@@ -161,18 +168,22 @@ void check_in_multiplexer(	stream<ap_uint<16> >&		rxEng2portTable_check_req,
 	static const bool LT = true;
 	static const bool FT = false;
 	static bool	dst = LT;
+	portCheckRequest	checkReq;
 	ap_uint<16>			checkPort;
 	ap_uint<16>			swappedCheckPort;
 
 	// Forward request according to port number, store table to keep order
 	if (!rxEng2portTable_check_req.empty())
 	{
-		rxEng2portTable_check_req.read(checkPort);
+		rxEng2portTable_check_req.read(checkReq);
+		checkPort = checkReq.port;
 		swappedCheckPort(7, 0) = checkPort(15, 8);
 		swappedCheckPort(15, 8) = checkPort(7, 0);
 		if (swappedCheckPort < 32768)
 		{
-			pt_portCheckListening_req_fifo.write(swappedCheckPort);
+			// listening is per interface: the one the segment is addressed to
+			ap_uint<IF_ID_BITS> ifId = ifIdOfIpAddress(myIpAddress, checkReq.dstIp);
+			pt_portCheckListening_req_fifo.write((ifId, swappedCheckPort(14, 0)));
 			pt_dstFifoOut.write(LT);
 		}
 		else
@@ -253,13 +264,14 @@ void check_out_multiplexer(	stream<bool>&				pt_dstFifoIn,
  *  @param[out]		portTable2rxApp_listen_rsp
  *  @param[out]		portTable2txApp_rsp
  */
-void port_table(stream<ap_uint<16> >&		rxEng2portTable_check_req,
-				stream<ap_uint<16> >&		rxApp2portTable_listen_req,
+void port_table(stream<portCheckRequest>&	rxEng2portTable_check_req,
+				stream<listenRequest>&		rxApp2portTable_listen_req,
 				//stream<ap_uint<1> >&		txApp2portTable_port_req,
 				stream<ap_uint<16> >&		sLookup2portTable_releasePort,
 				stream<bool>&				portTable2rxEng_check_rsp,
 				stream<bool>&				portTable2rxApp_listen_rsp,
-				stream<ap_uint<16> >&		portTable2txApp_port_rsp)
+				stream<ap_uint<16> >&		portTable2txApp_port_rsp,
+				ap_uint<32*NUM_INTERFACES>	myIpAddress)
 {
 //#pragma HLS DATAFLOW
 #pragma HLS INLINE
@@ -274,7 +286,7 @@ void port_table(stream<ap_uint<16> >&		rxEng2portTable_check_req,
 	/*
 	 * Fifos necessary for multiplexing Check requests
 	 */
-	static stream<ap_uint<15> >	pt_portCheckListening_req_fifo("pt_portCheckListening_req_fifo");
+	static stream<ap_uint<15+IF_ID_BITS> >	pt_portCheckListening_req_fifo("pt_portCheckListening_req_fifo");
 	static stream<ap_uint<15> >	pt_portCheckUsed_req_fifo("pt_portCheckUsed_req_fifo");
 	#pragma HLS STREAM variable=pt_portCheckListening_req_fifo depth=2
 	#pragma HLS STREAM variable=pt_portCheckUsed_req_fifo depth=2
@@ -310,7 +322,8 @@ void port_table(stream<ap_uint<16> >&		rxEng2portTable_check_req,
 	check_in_multiplexer(	rxEng2portTable_check_req,
 							pt_portCheckListening_req_fifo,
 							pt_portCheckUsed_req_fifo,
-							pt_dstFifo);
+							pt_dstFifo,
+							myIpAddress);
 	check_out_multiplexer(	pt_dstFifo,
 							pt_portCheckListening_rsp_fifo,
 							pt_portCheckUsed_rsp_fifo,

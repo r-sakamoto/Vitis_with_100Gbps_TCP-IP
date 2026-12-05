@@ -138,7 +138,7 @@ axi_stream #(.WIDTH(TOE_WIDTH))    axis_toe_tx_data();
 axi_stream #(.WIDTH(TOE_WIDTH))    axis_toe_rx_app_data();
 axi_stream #(.WIDTH(TOE_WIDTH))    axis_toe_tx_app_data();
 
-axis_meta #(.WIDTH(16))     axis_listen_port();
+axis_meta #(.WIDTH(24))     axis_listen_port(); // {interface ID [17:16], port}
 axis_meta #(.WIDTH(8))      axis_listen_port_status();
 axis_meta #(.WIDTH(56))     axis_open_connection(); // {interface ID [49:48], port, IP address}
 axis_meta #(.WIDTH(72))     axis_open_status();
@@ -942,7 +942,7 @@ end
 
 // Register slices to avoid combinatorial loops created by HLS due to the new axis INTERFACE (enforced since 19.1)
 
-axis_register_slice_16 listen_port_slice (
+axis_register_slice_24 listen_port_slice (
   .aclk(net_clk),                    // input wire aclk
   .aresetn(net_aresetn_rr),              // input wire aresetn
   .s_axis_tvalid(s_axis_listen_port.valid),  // input wire s_axis_tvalid

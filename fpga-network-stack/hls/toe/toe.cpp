@@ -533,7 +533,7 @@ void rxAppMemDataRead(	stream<ap_uint<1> >&	rxBufferReadCmd,
 template <int WIDTH>
 void rxAppWrapper(	stream<appReadRequest>&			appRxDataReq,
 					stream<rxSarAppd>&				rxSar2rxApp_upd_rsp,
-					stream<ap_uint<16> >&			appListenPortReq,
+					stream<listenRequest>&			appListenPortReq,
 					stream<bool>&					portTable2rxApp_listen_rsp,
 					stream<appNotification>&		rxEng2rxApp_notification,
 					stream<appNotification>&		timer2rxApp_notification,
@@ -544,7 +544,7 @@ void rxAppWrapper(	stream<appReadRequest>&			appRxDataReq,
 					stream<mmCmd>&					rxBufferReadCmd,
 #endif
 					stream<bool>&					appListenPortRsp,
-					stream<ap_uint<16> >& 			rxApp2portTable_listen_req,
+					stream<listenRequest>& 			rxApp2portTable_listen_req,
 					stream<appNotification>&		appNotification,
 					stream<net_axis<WIDTH> > 				&rxBufferReadData,
 					stream<net_axis<WIDTH> > 				&rxDataRsp)
@@ -646,7 +646,7 @@ void toe(	// Data & Memory Interface
 			//stream<rtlSessionUpdateRequest>&		sessionDelete_req,
 			//stream<ap_uint<14> >&					writeNewSessionId,
 			// Application Interface
-			stream<ap_uint<16> >&					listenPortReq,
+			stream<listenRequest>&					listenPortReq,
 			// This is disabled for the time being, due to complexity concerns
 			//stream<ap_uint<16> >&					appClosePortIn,
 			stream<appReadRequest>&					rxDataReq,
@@ -850,9 +850,9 @@ void toe(	// Data & Memory Interface
 	#pragma HLS aggregate variable=timer2txApp_notification compact=bit
 
 	// Port Table
-	static stream<ap_uint<16> >				rxEng2portTable_check_req("rxEng2portTable_check_req");
+	static stream<portCheckRequest>			rxEng2portTable_check_req("rxEng2portTable_check_req");
 	static stream<bool>						portTable2rxEng_check_rsp("portTable2rxEng_check_rsp");
-	static stream<ap_uint<16> >				rxApp2portTable_listen_req("rxApp2portTable_listen_req");
+	static stream<listenRequest>				rxApp2portTable_listen_req("rxApp2portTable_listen_req");
 	static stream<bool>						portTable2rxApp_listen_rsp("portTable2rxApp_listen_rsp");
 	//static stream<ap_uint<1> >				txApp2portTable_port_req("txApp2portTable_port_req");
 	static stream<ap_uint<16> >				portTable2txApp_port_rsp("portTable2txApp_port_rsp");
@@ -924,7 +924,8 @@ void toe(	// Data & Memory Interface
 					sLookup2portTable_releasePort,
 					portTable2rxEng_check_rsp,
 					portTable2rxApp_listen_rsp,
-					portTable2txApp_port_rsp);
+					portTable2txApp_port_rsp,
+					myIpAddress);
 	// Timers
 	rtt_estimator(txEng2rtt_event, rxEng2rtt_ack, rtt2timer_rtoUpdate);
 
@@ -1097,7 +1098,7 @@ void toe_top(	// Data & Memory Interface
 			stream<rtlSessionLookupRequest>&		sessionLookup_req,
 			stream<rtlSessionUpdateRequest>&		sessionUpdate_req,
 			// Application Interface
-			stream<ap_uint<16> >&					listenPortReq,
+			stream<listenRequest>&					listenPortReq,
 			// This is disabled for the time being, due to complexity concerns
 			//stream<ap_uint<16> >&					appClosePortIn,
 			stream<appReadRequest>&					rxDataReq,
@@ -1188,6 +1189,7 @@ void toe_top(	// Data & Memory Interface
 	#pragma HLS aggregate variable=notification compact=bit
 	#pragma HLS aggregate variable=rxDataReq compact=bit
 	#pragma HLS aggregate variable=openConnReq compact=bit
+	#pragma HLS aggregate variable=listenPortReq compact=bit
 	#pragma HLS aggregate variable=openConnRsp compact=bit
 	#pragma HLS aggregate variable=txDataReqMeta compact=bit
 	#pragma HLS aggregate variable=txDataRsp compact=bit

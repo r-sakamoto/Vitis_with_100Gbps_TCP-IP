@@ -725,12 +725,14 @@ hls::stream<ap_uint<512> >    s_data_in;
 }
 
 
-void listen_port_handler(int basePort, int useConn, hls::stream<pkt16>& m_axis_tcp_listen_port)
+void listen_port_handler(int basePort, int useConn, hls::stream<pkt32>& m_axis_tcp_listen_port)
 {
      for (int i = 0; i < useConn; ++i)
      {
      #pragma HLS PIPELINE II=1
-          pkt16 listen_port_pkt;
+          // [15:0] port, [17:16] local interface ID (0)
+          pkt32 listen_port_pkt;
+          listen_port_pkt.data = 0;
           listen_port_pkt.data(15,0) = basePort + i;
           m_axis_tcp_listen_port.write(listen_port_pkt);
      }
@@ -757,7 +759,7 @@ void port_status_handler(int basePort, int useConn, hls::stream<pkt8>& s_axis_tc
 }
 
 
-void listenPorts (int basePort, int useConn, hls::stream<pkt16>& m_axis_tcp_listen_port, 
+void listenPorts (int basePort, int useConn, hls::stream<pkt32>& m_axis_tcp_listen_port, 
                hls::stream<pkt8>& s_axis_tcp_port_status)
 {
 #pragma HLS dataflow disable_start_propagation
@@ -770,7 +772,7 @@ void listenPorts (int basePort, int useConn, hls::stream<pkt16>& m_axis_tcp_list
      port_status_handler(basePort, useConn, s_axis_tcp_port_status, success_open_port);
 }
 
-void listenPorts (int basePort, int useConn, int& success_open_port, hls::stream<pkt16>& m_axis_tcp_listen_port, 
+void listenPorts (int basePort, int useConn, int& success_open_port, hls::stream<pkt32>& m_axis_tcp_listen_port, 
                hls::stream<pkt8>& s_axis_tcp_port_status)
 {
 #pragma HLS dataflow disable_start_propagation
@@ -1385,10 +1387,10 @@ void tie_off_udp(hls::stream<pkt512>& s_axis_udp_rx,
      }
 }
 
-void tie_off_tcp_listen_port(hls::stream<pkt16>& m_axis_tcp_listen_port, hls::stream<pkt8>& s_axis_tcp_port_status)
+void tie_off_tcp_listen_port(hls::stream<pkt32>& m_axis_tcp_listen_port, hls::stream<pkt8>& s_axis_tcp_port_status)
 {
      hls::stream<ap_uint<16> > listenPort;
-     pkt16 listenPort_pkt;
+     pkt32 listenPort_pkt;
      if (!listenPort.empty())
      {
           ap_uint<16> listenPort_data = listenPort.read();

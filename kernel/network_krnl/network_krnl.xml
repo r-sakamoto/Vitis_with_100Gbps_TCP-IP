@@ -9,7 +9,7 @@
       <port name="s_axis_udp_tx" mode="read_only" dataWidth="512" portType="stream"/>
       <port name="m_axis_udp_rx_meta" mode="write_only" dataWidth="256" portType="stream"/>
       <port name="s_axis_udp_tx_meta" mode="read_only" dataWidth="256" portType="stream"/>
-      <port name="s_axis_tcp_listen_port" mode="read_only" dataWidth="16" portType="stream"/>
+      <port name="s_axis_tcp_listen_port" mode="read_only" dataWidth="32" portType="stream"/>
       <port name="m_axis_tcp_port_status" mode="write_only" dataWidth="8" portType="stream"/>
       <port name="s_axis_tcp_open_connection" mode="read_only" dataWidth="64" portType="stream"/>
       <port name="m_axis_tcp_open_status" mode="write_only" dataWidth="128" portType="stream"/>
@@ -34,7 +34,7 @@
       <arg name="s_axis_udp_tx" addressQualifier="4" id="6" port="s_axis_udp_tx" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;512,0,0,0>>&amp;" />
       <arg name="m_axis_udp_rx_meta" addressQualifier="4" id="7" port="m_axis_udp_rx_meta" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;256,0,0,0>>&amp;" />
       <arg name="s_axis_udp_tx_meta" addressQualifier="4" id="8" port="s_axis_udp_tx_meta" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;256,0,0,0>>&amp;" />
-      <arg name="s_axis_tcp_listen_port" addressQualifier="4" id="9" port="s_axis_tcp_listen_port" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;16,0,0,0>>&amp;" />
+      <arg name="s_axis_tcp_listen_port" addressQualifier="4" id="9" port="s_axis_tcp_listen_port" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;32,0,0,0>>&amp;" />
       <arg name="m_axis_tcp_port_status" addressQualifier="4" id="10" port="m_axis_tcp_port_status" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;8,0,0,0>>&amp;" />
       <arg name="s_axis_tcp_open_connection" addressQualifier="4" id="11" port="s_axis_tcp_open_connection" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;64,0,0,0>>&amp;" />
       <arg name="m_axis_tcp_open_status" addressQualifier="4" id="12" port="m_axis_tcp_open_status" size="0" offset="0" hostOffset="0" hostSize="0" memSize="0" type="stream&lt;qdma_axis&lt;128,0,0,0>>&amp;" />

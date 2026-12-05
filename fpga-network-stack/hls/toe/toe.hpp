@@ -49,6 +49,8 @@ const uint16_t TCP_PROTOCOL = 0x06;
  *  - inputs (rxDataReq, txDataReqMeta, closeConnReq): may carry it, the core
  *    only uses sessionID[13:0]; txDataRsp echoes the session ID as given
  *  - openConnReq selects the local interface with its own ifId field
+ *  - listenPortReq carries the interface to listen on in its ifId field: a
+ *    port is opened (and closed) for each interface on its own
  * A core that only uses interface 0 behaves exactly like the single IP core.
  */
 #ifndef IF_ID_BITS
@@ -84,6 +86,17 @@ struct ipTuple
 	ap_uint<32>	ip_address;
 	ap_uint<16>	ip_port;
 	ap_uint<IF_ID_BITS>	ifId; //local interface the connection is opened from
+};
+
+// Request to listen on a port of one local interface.
+// port[15] set: stop listening on port[14:0] of that interface.
+struct listenRequest
+{
+	ap_uint<16>	port;
+	ap_uint<IF_ID_BITS>	ifId;
+	listenRequest() {}
+	listenRequest(ap_uint<16> port, ap_uint<IF_ID_BITS> ifId = 0)
+		:port(port), ifId(ifId) {}
 };
 
 struct mmCmd
@@ -213,7 +226,7 @@ void toe(	// Data & Memory Interface
 			//hls::stream<rtlSessionUpdateRequest>&		sessionDelete_req,
 			//hls::stream<ap_uint<14> >&					writeNewSessionId,
 			// Application Interface
-			hls::stream<ap_uint<16> >&					listenPortReq,
+			hls::stream<listenRequest>&					listenPortReq,
 			// This is disabled for the time being, due to complexity concerns
 			//hls::stream<ap_uint<16> >&					appClosePortIn,
 			hls::stream<appReadRequest>&					rxDataReq,

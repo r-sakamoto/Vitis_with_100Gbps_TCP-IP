@@ -68,7 +68,7 @@ module network_krnl #(
   parameter integer C_S_AXIS_UDP_TX_TDATA_WIDTH               = 512,
   parameter integer C_M_AXIS_UDP_RX_META_TDATA_WIDTH          = 256,
   parameter integer C_S_AXIS_UDP_TX_META_TDATA_WIDTH          = 256,
-  parameter integer C_S_AXIS_TCP_LISTEN_PORT_TDATA_WIDTH      = 16 ,
+  parameter integer C_S_AXIS_TCP_LISTEN_PORT_TDATA_WIDTH      = 32 ,
   parameter integer C_M_AXIS_TCP_PORT_STATUS_TDATA_WIDTH      = 8  ,
   parameter integer C_S_AXIS_TCP_OPEN_CONNECTION_TDATA_WIDTH  = 64 ,
   parameter integer C_M_AXIS_TCP_OPEN_STATUS_TDATA_WIDTH      = 128 ,
@@ -439,7 +439,7 @@ axi_stream #(.WIDTH(NETWORK_STACK_WIDTH)) s_axis_udp_tx_data();
 // );
 
 //TCP/IP
-axis_meta #(.WIDTH(16))     s_axis_tcp_listen_port();
+axis_meta #(.WIDTH(24))     s_axis_tcp_listen_port(); // [15:0] port, [17:16] local interface ID
 
 // axis_data_fifo_cc_16 s_axis_tcp_listen_port_crossing (
 //   //.s_axis_aresetn(~(sys_reset | user_rx_reset)),
@@ -1158,7 +1158,7 @@ assign s_axis_udp_tx_meta_tready      = s_axis_udp_tx_metadata.ready;
 
 //listen port
 assign s_axis_tcp_listen_port.valid   = s_axis_tcp_listen_port_tvalid;
-assign s_axis_tcp_listen_port.data    = s_axis_tcp_listen_port_tdata;
+assign s_axis_tcp_listen_port.data    = s_axis_tcp_listen_port_tdata[23:0];
 
 assign s_axis_tcp_listen_port_tready  = s_axis_tcp_listen_port.ready;
 

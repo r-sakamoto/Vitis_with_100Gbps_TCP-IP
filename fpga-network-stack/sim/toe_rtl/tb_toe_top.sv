@@ -109,7 +109,8 @@ module tb_toe_top;
   wire [151:0] upd_req_tdata;  wire upd_req_tvalid;  reg upd_req_tready;
   reg  [151:0] upd_rsp_tdata;  reg  upd_rsp_tvalid;  wire upd_rsp_tready;
   // app interface
-  reg  [15:0] listen_req_tdata; reg listen_req_tvalid; wire listen_req_tready;
+  // listen request: [15:0] port, [17:16] interface ID
+  reg  [23:0] listen_req_tdata; reg listen_req_tvalid; wire listen_req_tready;
   wire [7:0]  listen_rsp_tdata; wire listen_rsp_tvalid; reg listen_rsp_tready;
   wire [87:0] notif_tdata; wire notif_tvalid; reg notif_tready;
   reg  [31:0] rxreq_tdata; reg rxreq_tvalid; wire rxreq_tready;
@@ -1048,9 +1049,12 @@ module tb_toe_top;
   //---------------------------------------------------------------------------
   // App BFM tasks
   //---------------------------------------------------------------------------
-  task automatic app_listen(input bit [15:0] port, output bit ok);
+  // listens on a port of one interface (default: the interface under test)
+  task automatic app_listen(input bit [15:0] port, output bit ok, input int ifid = -1);
     int n;
-    listen_req_tdata <= port; listen_req_tvalid <= 1;
+    bit [1:0] lif;
+    lif = (ifid < 0) ? tb_ifid[1:0] : ifid[1:0];
+    listen_req_tdata <= {6'd0, lif, port}; listen_req_tvalid <= 1;
     do @(posedge ap_clk); while (!listen_req_tready);
     listen_req_tvalid <= 0;
     ok = 0; n = 0;
@@ -5260,8 +5264,10 @@ module tb_toe_top;
     bit [15:0] h;
 
     tb_if_strict = 0;
-    app_listen(16'd80, ok);
-    tb_check(ok, "listen(80) accepted");
+    for (int k = 0; k < NUM_IF; k++) begin
+      app_listen(16'd80, ok, k);
+      tb_check(ok, $sformatf("listen(80) on if %0d accepted", k));
+    end
 
     // --- passive open on every interface: same peer, same ports ---
     for (int k = 0; k < NUM_IF; k++) begin
@@ -5446,8 +5452,10 @@ module tb_toe_top;
     int k;
 
     tb_if_strict = 0;
-    app_listen(16'd80, ok);
-    tb_check(ok, "listen(80)");
+    for (int i = 0; i < NUM_IF; i++) begin
+      app_listen(16'd80, ok, i);
+      tb_check(ok, $sformatf("listen(80) on if %0d", i));
+    end
     for (int i = 0; i < NUM_IF; i++) begin
       TOE_IP = IF_IP[i];
       do_passive_handshake(16'd80, 16'd41002, 32'h3000_0000 + i * 32'h0010_0000);
@@ -5534,6 +5542,85 @@ module tb_toe_top;
     for (int a = 0; a < NUM_IF; a++)
       for (int b = a + 1; b < NUM_IF; b++)
         tb_check(sid_idx(sid[a]) != sid_idx(sid[b]), $sformatf("if %0d and if %0d have different sessions", a, b));
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+
+  // SYN to lport of interface k: expects a handshake (open) or a RST
+  task automatic check_listen(input int k, input bit [15:0] lport, input bit [15:0] rport, input bit open);
+    bytes_t p;
+    TOE_IP = IF_IP[k];
+    if (open) begin
+      do_passive_handshake(lport, rport, 32'h4000_0000 + rport * 32'h0001_0000);
+      tb_check(err_count == 0, $sformatf("port %0d is open on if %0d", lport, k));
+    end
+    else begin
+      peer_port = rport; toe_port = lport;
+      peer_seq = 32'h4000_0000 + rport * 32'h0001_0000; peer_win = 16'hFFFF;
+      net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
+                        peer_seq, 0, F_SYN, 16'hFFFF, syn_options(1), no_bytes()));
+      expect_flags(F_RST, $sformatf("RST: port %0d is closed on if %0d", lport, k), p, 100000, 0);
+      if (err_count) return;
+      tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: RST src ip %h", k, f_src_ip(p)));
+      tb_check(f_ack(p) == peer_seq + 1, $sformatf("if %0d: RST ack", k));
+    end
+    flush_net(500);
+  endtask
+
+  // Listening is per interface: a port is opened and closed on each
+  // interface on its own.
+  task automatic test_multi_if_listen();
+    bit ok;
+    bit [15:0] rport;
+    bit open80 [NUM_IF];
+
+    tb_if_strict = 0;
+    rport = 16'd43000;
+    foreach (open80[k]) open80[k] = 0;
+
+    // nothing is open
+    for (int k = 0; k < NUM_IF; k++) begin
+      check_listen(k, 16'd80, rport, 0); rport++;
+      if (err_count) return;
+    end
+
+    // open port 80 on one interface after the other (1, 3, 0, 2); after each
+    // step exactly the opened interfaces accept a connection
+    begin
+      int order[NUM_IF] = '{1, 3, 0, 2};
+      for (int j = 0; j < NUM_IF; j++) begin
+        app_listen(16'd80, ok, order[j]);
+        tb_check(ok, $sformatf("listen(80) on if %0d", order[j]));
+        open80[order[j]] = 1;
+        for (int k = 0; k < NUM_IF; k++) begin
+          check_listen(k, 16'd80, rport, open80[k]); rport++;
+          if (err_count) return;
+        end
+      end
+    end
+
+    // another port on interface 2 only
+    app_listen(16'd8080, ok, 2);
+    tb_check(ok, "listen(8080) on if 2");
+    for (int k = 0; k < NUM_IF; k++) begin
+      check_listen(k, 16'd8080, rport, k == 2); rport++;
+      if (err_count) return;
+    end
+
+    // stop listening on the interfaces 0 and 3: 1 and 2 stay open
+    app_listen(16'h8000 | 16'd80, ok, 0);
+    tb_check(ok, "stop-listening(80) on if 0");
+    app_listen(16'h8000 | 16'd80, ok, 3);
+    tb_check(ok, "stop-listening(80) on if 3");
+    open80[0] = 0; open80[3] = 0;
+    repeat (100) @(posedge ap_clk);
+    for (int k = 0; k < NUM_IF; k++) begin
+      check_listen(k, 16'd80, rport, open80[k]); rport++;
+      if (err_count) return;
+    end
+    // ... and port 8080 of interface 2 is not affected
+    check_listen(2, 16'd8080, rport, 1); rport++;
+    tb_check(cam.size() == 4 + 3 + 2 + 1 + 1 + 2 + 1, $sformatf("%0d sessions in the CAM", cam.size()));
     repeat (2000) @(posedge ap_clk);
   endtask
 
@@ -5626,6 +5713,7 @@ module tb_toe_top;
       "newreno_partial": test_newreno_partial();
       "multi_if"       : test_multi_if();
       "multi_if_ooo"   : test_multi_if_ooo();
+      "multi_if_listen": test_multi_if_listen();
       default: tb_error($sformatf("unknown TESTNAME '%s'", testname));
     endcase
 

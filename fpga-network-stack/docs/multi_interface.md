@@ -53,16 +53,24 @@ sessionID[15:14] = interface ID,  sessionID[13:0] = session
 | `notification` | 出力 | `sessionID[15:14]` にコアが設定 |
 | `rxDataRspMeta` | 出力 | `[15:14]` にコアが設定 |
 | `openConnRsp` | 出力 | `sessionID[15:14]` にコアが設定(失敗時も要求のインターフェース) |
+| `listenPortReq` | 入力 | **新フィールド `ifId`**: TDATA 16 → 24bit, `[15:0]` port, `[17:16]` ifId。port の bit15 は従来どおり listen 解除 |
 | `openConnReq` | 入力 | **新フィールド `ifId`**: TDATA 48 → 56bit, `[31:0]` IP, `[47:32]` port, `[49:48]` ifId |
 | `rxDataReq` / `txDataReqMeta` / `closeConnReq` | 入力 | `[15:14]` に載せてもよい。コアは `[13:0]` だけを使う(検査はしない) |
 | `txDataRsp` | 出力 | `txDataReqMeta` で渡された sessionID をそのまま返す |
 
 つまり出力で受け取った sessionID をそのまま入力に渡せばよく、下位14bitだけを渡しても動く。
 受動オープンのセッションは、SYNの宛先IPで決まるインターフェースに属する。
-listenポートは全インターフェース共通(ポートをlistenすると4つのIPすべてで受け付ける)。
+listen はインターフェースごと: `listenPortReq` の `ifId` で指定したインターフェースのIP宛てのSYNだけを受け付ける。
+複数のインターフェースで同じポートを listen するには、インターフェースごとに要求を出す(解除も同様)。
+listen していないインターフェース宛てのSYNにはRSTを返す。
 
-`network_krnl` の `s_axis_tcp_open_connection` は従来から64bitで、bit `[49:48]` がインターフェースIDになる
-(上位を0にしている既存のユーザカーネルはインターフェース0を使う)。
+`network_krnl` のストリーム:
+
+- `s_axis_tcp_open_connection`: 従来から64bitで、bit `[49:48]` がインターフェースID
+- `s_axis_tcp_listen_port`: **16 → 32bit**。`[15:0]` port, `[17:16]` インターフェースID
+
+上位を0にしているユーザカーネルはインターフェース0を使う(`kernel/user_krnl` の各カーネルは
+listen ポートを32bitに変更済みで、インターフェース0で listen する)。
 
 ## セッション検索 (CAM / hash_table) インターフェース
 
@@ -84,6 +92,7 @@ listenポートは全インターフェース共通(ポートをlistenすると4
   逆引きテーブルはインターフェースIDを相手ポートと同じワードに持ち、TXの送信元IPを選ぶ
 - `toe.cpp` の `ifIdTable`: セッション → インターフェースIDのLUTRAM。notification / rxDataRspMeta /
   openConnRsp を出口で1か所だけ書き換えるので、rx_engine・tx_engine・タイマ・SARテーブルは無変更
+- `port_table`: listen テーブルを `{ifId, port}` で引く(32768 → 4×32768 エントリ×1bit)。rx_engine は宛先IPを付けてポートを照会する
 - `ip_handler`: 4つのIPのどれか(またはブロードキャスト)宛てを受信
 - `arp_server_subnet`: 4つのIPそれぞれにそのインターフェースのMACで応答。ARPテーブルは共有
 - `mac_ip_encode`: 送信パケットの送信元IPからインターフェースを求め、そのMACを送信元MACにする
@@ -93,12 +102,14 @@ listenポートは全インターフェース共通(ポートをlistenすると4
 | | 単一IP | 4インターフェース | 増分 |
 |---|---|---|---|
 | BRAM | 183 | 184 | +1 |
-| FF | 55691 | 57113 | +2.6% |
-| LUT | 105498 | 106528 | +1.0% |
+| FF | 55691 | 57183 | +2.7% |
+| LUT | 105498 | 106628 | +1.1% |
+
+(うちインターフェースごとの listen の分は FF +70 / LUT +100、BRAM増なし)
 
 ## 制約
 
-- listenポート、エフェメラルポート、サブネットマスク、デフォルトゲートウェイは全インターフェース共通
+- エフェメラルポート、サブネットマスク、デフォルトゲートウェイは全インターフェース共通
 - UDP / ICMP / ホストARP検索 (`arp` レジスタ) はインターフェース0のアドレスを使う
 - 入力側の sessionID に載せたインターフェースIDは検査しない
-- テスト: `sim/toe_rtl` の `multi_if`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能
+- テスト: `sim/toe_rtl` の `multi_if` / `multi_if_ooo` / `multi_if_listen`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能

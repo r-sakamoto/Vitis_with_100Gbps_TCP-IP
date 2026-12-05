@@ -48,7 +48,7 @@ void hls_gather_krnl(
                hls::stream<pkt256>& s_axis_udp_rx_meta, 
                hls::stream<pkt256>& m_axis_udp_tx_meta, 
                
-               hls::stream<pkt16>& m_axis_tcp_listen_port, 
+               hls::stream<pkt32>& m_axis_tcp_listen_port, 
                hls::stream<pkt8>& s_axis_tcp_port_status, 
                hls::stream<pkt64>& m_axis_tcp_open_connection, 
                hls::stream<pkt128>& s_axis_tcp_open_status, 

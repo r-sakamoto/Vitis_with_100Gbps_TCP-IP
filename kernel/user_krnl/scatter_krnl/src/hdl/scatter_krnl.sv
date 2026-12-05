@@ -62,7 +62,7 @@ module scatter_krnl #(
   parameter integer C_M_AXIS_UDP_TX_TDATA_WIDTH               = 512,
   parameter integer C_S_AXIS_UDP_RX_META_TDATA_WIDTH          = 256,
   parameter integer C_M_AXIS_UDP_TX_META_TDATA_WIDTH          = 256,
-  parameter integer C_M_AXIS_TCP_LISTEN_PORT_TDATA_WIDTH      = 16 ,
+  parameter integer C_M_AXIS_TCP_LISTEN_PORT_TDATA_WIDTH      = 32 ,
   parameter integer C_S_AXIS_TCP_PORT_STATUS_TDATA_WIDTH      = 8  ,
   parameter integer C_M_AXIS_TCP_OPEN_CONNECTION_TDATA_WIDTH  = 64 ,
   parameter integer C_S_AXIS_TCP_OPEN_STATUS_TDATA_WIDTH      = 128,
@@ -279,6 +279,9 @@ assign  m00_axi_araddr  =   0  ;
 assign  m00_axi_arlen   =   0  ;
 assign  m00_axi_rready  =   1'b0  ;
 
+// [15:0] port, [17:16] local interface ID: the role listens on interface 0
+wire [15:0] tcp_listen_port;
+assign m_axis_tcp_listen_port_tdata = {16'd0, tcp_listen_port};
 assign m_axis_tcp_listen_port_tkeep = '1;
 assign m_axis_tcp_listen_port_tlast = 1;
 
@@ -340,7 +343,7 @@ scatter_role #(
 
     .m_axis_tcp_listen_port_tvalid     (m_axis_tcp_listen_port_tvalid),
     .m_axis_tcp_listen_port_tready     (m_axis_tcp_listen_port_tready),
-    .m_axis_tcp_listen_port_tdata      (m_axis_tcp_listen_port_tdata),
+    .m_axis_tcp_listen_port_tdata      (tcp_listen_port),
     .s_axis_tcp_port_status_tvalid     (s_axis_tcp_port_status_tvalid),
     .s_axis_tcp_port_status_tready     (s_axis_tcp_port_status_tready),
     .s_axis_tcp_port_status_tdata      (s_axis_tcp_port_status_tdata),

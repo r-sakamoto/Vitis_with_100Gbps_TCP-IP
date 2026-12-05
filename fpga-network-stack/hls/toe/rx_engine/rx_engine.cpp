@@ -434,7 +434,7 @@ void processPseudoHeader(stream<net_axis<WIDTH> >&					dataIn,
 							stream<ap_uint<1> >&			ceFifoIn,
 							stream<rxEngineMetaData>&		metaDataFifoOut,
 							stream<fourTuple>&				tupleFifoOut,
-							stream<ap_uint<16> >&			portTableOut,
+							stream<portCheckRequest>&		portTableOut,
 							stream<optionalFieldsMeta>&	ofMetaOut)
 {
 	#pragma HLS PIPELINE II=1
@@ -489,7 +489,7 @@ void processPseudoHeader(stream<net_axis<WIDTH> >&					dataIn,
 				if (pkgValid)
 				{
 					metaDataFifoOut.write(meta);
-					portTableOut.write(header.getDstPort());
+					portTableOut.write(portCheckRequest(header.getDstPort(), header.getDstAddr()));
 					tupleFifoOut.write(fourTuple(header.getSrcAddr(), header.getDstAddr(), header.getSrcPort(), header.getDstPort()));
 					if (meta.length != 0 || header.getDataOffset() > 5)
 					{
@@ -2640,7 +2640,7 @@ void rx_engine(	stream<net_axis<WIDTH> >&					ipRxData,
 				stream<net_axis<WIDTH> >&					rxBufferWriteData,
 				stream<sessionLookupQuery>&			rxEng2sLookup_req,
 				stream<stateQuery>&					rxEng2stateTable_upd_req,
-				stream<ap_uint<16> >&				rxEng2portTable_req,
+				stream<portCheckRequest>&			rxEng2portTable_req,
 				stream<rxSarRecvd>&					rxEng2rxSar_upd_req,
 				stream<rxTxSarQuery>&				rxEng2txSar_upd_req,
 				stream<rxRetransmitTimerUpdate>&	rxEng2timer_clearRetransmitTimer,
@@ -2872,7 +2872,7 @@ template void rx_engine<DATA_WIDTH>(	stream<net_axis<DATA_WIDTH> >&					ipRxData
 				stream<net_axis<DATA_WIDTH> >&					rxBufferWriteData,
 				stream<sessionLookupQuery>&			rxEng2sLookup_req,
 				stream<stateQuery>&					rxEng2stateTable_upd_req,
-				stream<ap_uint<16> >&				rxEng2portTable_req,
+				stream<portCheckRequest>&			rxEng2portTable_req,
 				stream<rxSarRecvd>&					rxEng2rxSar_upd_req,
 				stream<rxTxSarQuery>&				rxEng2txSar_upd_req,
 				stream<rxRetransmitTimerUpdate>&	rxEng2timer_clearRetransmitTimer,
