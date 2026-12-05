@@ -27,6 +27,19 @@
  */
 
 #include "../axi_utils.hpp"
+#include "../interfaces.hpp"
+
+// Lookup of the MAC address of an IP address. If the address is not in the
+// table yet, the ARP request is sent from the interface given here (the one
+// the packet that needs the address leaves from).
+struct arpTableRequest
+{
+	ap_uint<32>	ipAddress;
+	ifId_t		ifId;
+	arpTableRequest() {}
+	arpTableRequest(ap_uint<32> ipAddress, ifId_t ifId)
+			:ipAddress(ipAddress), ifId(ifId) {}
+};
 
 struct arpTableReply
 {
@@ -41,7 +54,8 @@ template <int WIDTH>
 void mac_ip_encode( hls::stream<net_axis<WIDTH> >&			dataIn,
 					hls::stream<arpTableReply>&		arpTableIn,
 					hls::stream<net_axis<WIDTH> >&			dataOut,
-					hls::stream<ap_uint<32> >&		arpTableOut,
-					ap_uint<48>					myMacAddress,
+					hls::stream<arpTableRequest>&	arpTableOut,
+					ifMacAddresses				myMacAddress,
+					ifIpAddresses				myIpAddress,
 					ap_uint<32>					regSubNetMask,
 					ap_uint<32>					regDefaultGateway);

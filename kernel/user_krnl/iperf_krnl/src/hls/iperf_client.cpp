@@ -210,6 +210,7 @@ void client(hls::stream<ipTuple>&				openConnection,
 				break;
 			}
 			openTuple.ip_port = 5001;
+			openTuple.ifId = 0; // local interface
 			openConnection.write(openTuple);
 			ipAddressIdx++;
 			if (ipAddressIdx == useIpAddr)

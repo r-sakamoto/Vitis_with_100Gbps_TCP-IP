@@ -29,8 +29,49 @@
 #define TOE_HPP_INCLUDED
 
 #include "../axi_utils.hpp"
+#include "../interfaces.hpp"
 
 const uint16_t TCP_PROTOCOL = 0x06;
+
+/*
+ * Multiple local interfaces (IP addresses) on one TOE core.
+ *
+ * The core serves NUM_INTERFACES local IP addresses with one shared set of
+ * session tables: the interface ID is part of the session lookup key, all
+ * other state is per session as before. Session IDs are shared by all
+ * interfaces (one ID space of MAX_SESSIONS).
+ *
+ * Towards the application the interface ID travels in the upper IF_ID_BITS
+ * of every 16 bit session ID field:
+ *     sessionID[15:14] = interface ID, sessionID[13:0] = session
+ *  - outputs (notification, rxDataRspMeta, openConnRsp): set by the core to
+ *    the interface the session belongs to
+ *  - inputs (rxDataReq, txDataReqMeta, closeConnReq): may carry it, the core
+ *    only uses sessionID[13:0]; txDataRsp echoes the session ID as given
+ *  - openConnReq selects the local interface with its own ifId field
+ * A core that only uses interface 0 behaves exactly like the single IP core.
+ */
+#ifndef IF_ID_BITS
+#define IF_ID_BITS 2
+#define NUM_INTERFACES (1 << IF_ID_BITS)
+#endif
+#define SESSION_ID_BITS (16 - IF_ID_BITS)
+
+// session part / interface part of an application session ID
+inline ap_uint<16> appSessionId(ap_uint<16> id)
+{
+	return id(SESSION_ID_BITS-1, 0);
+}
+inline ap_uint<IF_ID_BITS> appInterfaceId(ap_uint<16> id)
+{
+	return id(15, SESSION_ID_BITS);
+}
+inline ap_uint<16> appSessionHandle(ap_uint<16> id, ap_uint<IF_ID_BITS> ifId)
+{
+	ap_uint<16> handle = id;
+	handle(15, SESSION_ID_BITS) = ifId;
+	return handle;
+}
 
 // Forward declarations.
 struct rtlSessionUpdateRequest;
@@ -42,6 +83,7 @@ struct ipTuple
 {
 	ap_uint<32>	ip_address;
 	ap_uint<16>	ip_port;
+	ap_uint<IF_ID_BITS>	ifId; //local interface the connection is opened from
 };
 
 struct mmCmd
@@ -187,7 +229,7 @@ void toe(	// Data & Memory Interface
 			hls::stream<openStatus>&						openConnRsp,
 			hls::stream<appTxRsp>&						txDataRsp,
 			//IP Address Input
-			ap_uint<32>								myIpAddress,
+			ap_uint<32*NUM_INTERFACES>				myIpAddress,
 			//statistic
 			ap_uint<16>&							regSessionCount);
 

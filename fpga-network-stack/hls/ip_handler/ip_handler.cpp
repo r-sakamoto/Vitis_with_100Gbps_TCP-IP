@@ -136,7 +136,7 @@ void extract_ip_meta(hls::stream<net_axis<WIDTH> >&		dataIn,
 						hls::stream<net_axis<WIDTH> >&		dataOut,
 						hls::stream<ap_uint<8> >&	ipv4Protocol,
 						hls::stream<bool>&			validIpAddressFifo,
-						ap_uint<32>			myIpAddress)
+						ifIpAddresses		myIpAddress)
 {
 	#pragma HLS PIPELINE II=1
 	#pragma HLS INLINE off
@@ -153,7 +153,8 @@ void extract_ip_meta(hls::stream<net_axis<WIDTH> >&		dataIn,
 		if (header.isReady() && !metaWritten)
 		{
 			ap_uint<32> dstIpAddress = header.getDstAddr();
-			validIpAddressFifo.write((dstIpAddress == myIpAddress) || (dstIpAddress == 0xFFFFFFFF));
+			// the address of any of the interfaces
+			validIpAddressFifo.write(isIfIpAddress(myIpAddress, dstIpAddress) || (dstIpAddress == 0xFFFFFFFF));
 			ipv4Protocol.write(header.getProtocol());
 
 			metaWritten = true;
@@ -457,7 +458,7 @@ void detect_ipv6_protocol(	hls::stream<net_axis<WIDTH> >& dataIn,
 
 /**
  *  @param[in]		s_axis_raw, incoming data stream
- *  @param[in]		myIpAddress, our IP address
+ *  @param[in]		myIpAddress, our IP addresses, one per interface (see interfaces.hpp)
  *  @param[out]		m_axis_ARP, outgoing ARP data stream
  *  @param[out]		m_axis_ICMP, outgoing ICMP (Ping) data stream
  *  @param[out]		m_axis_UDP, outgoing UDP data stream
@@ -472,7 +473,7 @@ void ip_handler(hls::stream<net_axis<WIDTH> >&		s_axis_raw,
 				hls::stream<net_axis<WIDTH> >&		m_axis_UDP,
 				hls::stream<net_axis<WIDTH> >&		m_axis_TCP,
 				hls::stream<net_axis<WIDTH> >&		m_axis_ROCE,
-				ap_uint<32>				myIpAddress)
+				ifIpAddresses				myIpAddress)
 {
 	#pragma HLS INLINE
 
@@ -555,7 +556,7 @@ void ip_handler_top(hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&		s_axis_raw,
 					hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&		m_axis_udp,
 					hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&		m_axis_tcp,
 					hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&		m_axis_roce,
-					ap_uint<32>								myIpAddress)
+					ifIpAddresses								myIpAddress)
 {
 	#pragma HLS DATAFLOW disable_start_propagation
 	#pragma HLS INTERFACE ap_ctrl_none port=return

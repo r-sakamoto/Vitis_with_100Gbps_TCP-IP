@@ -66,8 +66,6 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 
 					stream<openStatus>&				appOpenConnRsp,
-					stream<fourTuple>&				txApp2sLookup_req,
+					stream<txAppLookupQuery>&				txApp2sLookup_req,
 					stream<stateQuery>&				txApp2stateTable_upd_req,
-					stream<event>&					txApp2eventEng_setEvent,
-					stream<openStatus>&				rtTimer2txApp_notification,
-					ap_uint<32>						myIpAddress);
+					stream<event>&					txApp2eventEng_setEvent);

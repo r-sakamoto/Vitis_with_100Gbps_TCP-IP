@@ -50,6 +50,9 @@
 #include "rx_app_stream_if/rx_app_stream_if.hpp"
 #include "tx_app_interface/tx_app_interface.hpp"
 
+// the application session ID keeps IF_ID_BITS for the interface ID
+static_assert(MAX_SESSIONS <= (1 << SESSION_ID_BITS), "MAX_SESSIONS does not fit the session part of the application session ID");
+
 /** @ingroup timer
  *
  */
@@ -87,6 +90,119 @@ void sessionReleaseTee(	stream<ap_uint<16> >& in,
 		ap_uint<16> sessionID = in.read();
 		out1.write(sessionID);
 		out2.write(sessionID);
+	}
+}
+
+/** @ingroup app_if
+ *  Interface ID of every session, and the one place where it is added to what
+ *  the application sees.
+ *
+ *  The session ID that the rest of the core works with is the plain session
+ *  number, so that none of the per session tables and none of the engines
+ *  have to know about interfaces. This process keeps the interface a session
+ *  was created on (written by the session lookup controller, a few hundred
+ *  LUTs worth of distributed RAM) and puts it into the upper IF_ID_BITS of
+ *  the session ID of everything that leaves towards the application: the
+ *  notifications, the meta data of the received data and the results of open
+ *  requests, whether they come from the rx engine or from a timer.
+ *
+ *  The table has one read port, so one message is stamped per cycle. The
+ *  inputs are served round robin: none of them carries more than one message
+ *  per received segment or per read request.
+ *  @param[in]		sLookup2ifIdTable_insert
+ *  @param[in]		rxDataRspMetaIn
+ *  @param[in]		notificationIn
+ *  @param[in]		rxEng2txApp_openStatus
+ *  @param[in]		timer2txApp_openStatus
+ *  @param[out]		rxDataRspMetaOut
+ *  @param[out]		notificationOut
+ *  @param[out]		openStatusOut
+ */
+void ifIdTable(	stream<ifIdInsert>&			sLookup2ifIdTable_insert,
+				stream<ap_uint<16> >&		rxDataRspMetaIn,
+				stream<appNotification>&	notificationIn,
+				stream<openStatus>&			rxEng2txApp_openStatus,
+				stream<openStatus>&			timer2txApp_openStatus,
+				stream<ap_uint<16> >&		rxDataRspMetaOut,
+				stream<appNotification>&	notificationOut,
+				stream<openStatus>&			openStatusOut)
+{
+#pragma HLS PIPELINE II=1
+#pragma HLS INLINE off
+
+	static ap_uint<IF_ID_BITS> ifIdOfSession[MAX_SESSIONS];
+	#pragma HLS bind_storage variable=ifIdOfSession type=RAM_2P impl=LUTRAM
+	#pragma HLS DEPENDENCE variable=ifIdOfSession inter false
+	// input that is asked first in this cycle
+	static ap_uint<2> iit_next = 0;
+
+	if (!sLookup2ifIdTable_insert.empty())
+	{
+		ifIdInsert insert = sLookup2ifIdTable_insert.read();
+		ifIdOfSession[insert.sessionID(SESSION_ID_BITS-1, 0)] = insert.ifId;
+	}
+
+	bool pending[4];
+	pending[0] = !rxDataRspMetaIn.empty();
+	pending[1] = !notificationIn.empty();
+	pending[2] = !rxEng2txApp_openStatus.empty();
+	pending[3] = !timer2txApp_openStatus.empty();
+
+	bool found = false;
+	ap_uint<2> sel = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		ap_uint<2> candidate = iit_next + i;
+		if (!found && pending[candidate])
+		{
+			found = true;
+			sel = candidate;
+		}
+	}
+
+	if (found)
+	{
+		iit_next = sel + 1;
+
+		ap_uint<16>		meta = 0;
+		appNotification	notification;
+		openStatus		status;
+		ap_uint<16>		sessionID = 0;
+		switch (sel)
+		{
+		case 0:
+			meta = rxDataRspMetaIn.read();
+			sessionID = meta;
+			break;
+		case 1:
+			notification = notificationIn.read();
+			sessionID = notification.sessionID;
+			break;
+		case 2:
+			status = rxEng2txApp_openStatus.read();
+			sessionID = status.sessionID;
+			break;
+		default:
+			status = timer2txApp_openStatus.read();
+			sessionID = status.sessionID;
+			break;
+		}
+
+		ap_uint<16> handle = appSessionHandle(sessionID, ifIdOfSession[sessionID(SESSION_ID_BITS-1, 0)]);
+		switch (sel)
+		{
+		case 0:
+			rxDataRspMetaOut.write(handle);
+			break;
+		case 1:
+			notification.sessionID = handle;
+			notificationOut.write(notification);
+			break;
+		default:
+			status.sessionID = handle;
+			openStatusOut.write(status);
+			break;
+		}
 	}
 }
 
@@ -550,8 +666,8 @@ void toe(	// Data & Memory Interface
 			ap_uint<16>						axis_data_count,
 			ap_uint<16>						axis_max_data_count,
 #endif
-			//IP Address Input
-			ap_uint<32>								myIpAddress,
+			//IP Address Input, interface i in bits [32*i+31:32*i]
+			ap_uint<32*NUM_INTERFACES>				myIpAddress,
 			//statistic
 			ap_uint<16>&							regSessionCount)
 {
@@ -563,7 +679,7 @@ void toe(	// Data & Memory Interface
 	// Session Lookup
 	static stream<sessionLookupQuery>		rxEng2sLookup_req("rxEng2sLookup_req");
 	static stream<sessionLookupReply>		sLookup2rxEng_rsp("sLookup2rxEng_rsp");
-	static stream<fourTuple>				txApp2sLookup_req("txApp2sLookup_req");
+	static stream<txAppLookupQuery>			txApp2sLookup_req("txApp2sLookup_req");
 	static stream<sessionLookupReply>		sLookup2txApp_rsp("sLookup2txApp_rsp");
 	static stream<ap_uint<16> >				txEng2sLookup_rev_req("txEng2sLookup_rev_req");
 	static stream<fourTuple>				sLookup2txEng_rev_rsp("sLookup2txEng_rev_rsp");
@@ -709,6 +825,20 @@ void toe(	// Data & Memory Interface
 	#pragma HLS stream variable=conEstablishedFifo depth=4
 	#pragma HLS aggregate variable=conEstablishedFifo compact=bit
 
+	// Interface ID table: what leaves towards the application passes it to
+	// get the interface ID of its session
+	static stream<ifIdInsert>				sLookup2ifIdTable_insert("sLookup2ifIdTable_insert");
+	static stream<ap_uint<16> >				rxApp2ifIdTable_rxDataRspMeta("rxApp2ifIdTable_rxDataRspMeta");
+	static stream<appNotification>			rxApp2ifIdTable_notification("rxApp2ifIdTable_notification");
+	static stream<openStatus>				ifIdTable2txApp_openStatus("ifIdTable2txApp_openStatus");
+	#pragma HLS stream variable=sLookup2ifIdTable_insert		depth=4
+	#pragma HLS stream variable=rxApp2ifIdTable_rxDataRspMeta	depth=4
+	#pragma HLS stream variable=rxApp2ifIdTable_notification	depth=4
+	#pragma HLS stream variable=ifIdTable2txApp_openStatus		depth=4
+	#pragma HLS aggregate variable=sLookup2ifIdTable_insert compact=bit
+	#pragma HLS aggregate variable=rxApp2ifIdTable_notification compact=bit
+	#pragma HLS aggregate variable=ifIdTable2txApp_openStatus compact=bit
+
 	static stream<appNotification> 			rxEng2rxApp_notification("rxEng2rxApp_notification");
 	static stream<appNotification>			timer2rxApp_notification("timer2rxApp_notification");
 	static stream<openStatus>				timer2txApp_notification("timer2txApp_notification");
@@ -755,6 +885,7 @@ void toe(	// Data & Memory Interface
 								//sessionInsert_req,
 								//sessionDelete_req,
 								sessionUpdate_rsp,
+								sLookup2ifIdTable_insert,
 								regSessionCount,
 								myIpAddress);
 	// State Table
@@ -892,7 +1023,7 @@ void toe(	// Data & Memory Interface
 			 	 	portTable2rxApp_listen_rsp,
 			 	 	rxEng2rxApp_notification,
 			 	 	timer2rxApp_notification,
-			 	 	rxDataRspMeta,
+			 	 	rxApp2ifIdTable_rxDataRspMeta,
 			 	 	rxApp2rxSar_upd_req,
 			 	 	rxApp2eventEng_setEvent,
 #if !(RX_DDR_BYPASS)
@@ -900,9 +1031,18 @@ void toe(	// Data & Memory Interface
 #endif
 			 	 	listenPortRsp,
 			 	 	rxApp2portTable_listen_req,
-			 	 	notification,
+			 	 	rxApp2ifIdTable_notification,
 			 	 	rxBufferReadData,
 					rxDataRsp);
+
+	ifIdTable(	sLookup2ifIdTable_insert,
+				rxApp2ifIdTable_rxDataRspMeta,
+				rxApp2ifIdTable_notification,
+				conEstablishedFifo,
+				timer2txApp_notification,
+				rxDataRspMeta,
+				notification,
+				ifIdTable2txApp_openStatus);
 
 	tx_app_interface<WIDTH>(	txDataReqMeta,
 						txDataReq,
@@ -915,7 +1055,7 @@ void toe(	// Data & Memory Interface
 						sLookup2txApp_rsp,
 						portTable2txApp_port_rsp,
 						stateTable2txApp_upd_rsp,
-						conEstablishedFifo,
+						ifIdTable2txApp_openStatus,
 						txDataRsp,
 						txApp2stateTable_req,
 						//txApp2txSar_upd_req,
@@ -929,9 +1069,7 @@ void toe(	// Data & Memory Interface
 						txApp2sLookup_req,
 						//txApp2portTable_port_req,
 						txApp2stateTable_upd_req,
-						txApp2eventEng_setEvent,
-						timer2txApp_notification,
-						myIpAddress);
+						txApp2eventEng_setEvent);
 
 }
 
@@ -979,8 +1117,8 @@ void toe_top(	// Data & Memory Interface
 			ap_uint<16>						axis_data_count,
 			ap_uint<16>						axis_max_data_count,
 #endif
-			//IP Address Input
-			ap_uint<32>								myIpAddress,
+			//IP Address Input, interface i in bits [32*i+31:32*i]
+			ap_uint<32*NUM_INTERFACES>				myIpAddress,
 			//statistic
 			ap_uint<16>&							regSessionCount)
 {

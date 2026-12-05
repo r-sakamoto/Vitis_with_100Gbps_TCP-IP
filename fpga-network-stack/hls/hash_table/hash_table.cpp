@@ -46,7 +46,12 @@ void calculate_hashes(ap_uint<KEY_SIZE> key, ap_uint<TABLE_ADDRESS_BITS>   hashe
       for (int k = 0; k < KEY_SIZE; k++)
       {
          #pragma HLS UNROLL
-         ap_uint<MAX_ADDRESS_BITS> randomValue = tabulation_table[i][key[k]][k];
+         // The table has MAX_KEY_SIZE columns; the key bits above that take
+         // theirs from the next hash function's row, which keeps the hash
+         // functions different from each other.
+         ap_uint<MAX_ADDRESS_BITS> randomValue = (k < MAX_KEY_SIZE)
+                                                   ? tabulation_table[i][key[k]][k]
+                                                   : tabulation_table[(i+1) % NUM_TABLES][key[k]][k - MAX_KEY_SIZE];
          hash ^= randomValue(TABLE_ADDRESS_BITS-1, 0);
       }
       hashes[i] = hash;

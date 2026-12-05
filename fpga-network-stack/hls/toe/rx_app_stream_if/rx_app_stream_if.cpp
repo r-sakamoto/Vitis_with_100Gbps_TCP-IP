@@ -68,7 +68,10 @@ void rx_app_stream_if(hls::stream<appReadRequest>&		appRxDataReq,
 				if (app_read_request.length != 0)
 				{
 					// Get app pointer
-					rxApp2rxSar_upd_req.write(rxSarAppd(app_read_request.sessionID));
+					// the request may carry the interface ID, only the session
+					// is used; the interface ID of the response is the one of
+					// the session (added by ifIdTable)
+					rxApp2rxSar_upd_req.write(rxSarAppd(appSessionId(app_read_request.sessionID)));
 					rasi_readLength = app_read_request.length;
 					rasi_fsmState = 1;
 				}

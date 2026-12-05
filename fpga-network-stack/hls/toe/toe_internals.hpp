@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../interfaces.hpp"
 #include "toe_config.hpp"
 #include "../axi_utils.hpp"
 #include "../packet.hpp"
@@ -137,9 +138,39 @@ struct sessionLookupReply
 {
 	ap_uint<16> sessionID;
 	bool		hit;
+	ap_uint<IF_ID_BITS>	ifId; //interface the query belonged to
 	sessionLookupReply() {}
 	sessionLookupReply(ap_uint<16> id, bool hit)
-			:sessionID(id), hit(hit) {}
+			:sessionID(id), hit(hit), ifId(0) {}
+	sessionLookupReply(ap_uint<16> id, bool hit, ap_uint<IF_ID_BITS> ifId)
+			:sessionID(id), hit(hit), ifId(ifId) {}
+};
+
+/** Session lookup of the tx app interface (active open). The local address is
+ *  given as interface ID, the session lookup controller maps it to the IP.
+ *  IP and ports are in network byte order like in @ref fourTuple.
+ */
+struct txAppLookupQuery
+{
+	ap_uint<32> theirIp;
+	ap_uint<16> myPort;
+	ap_uint<16> theirPort;
+	ap_uint<IF_ID_BITS> ifId;
+	txAppLookupQuery() {}
+	txAppLookupQuery(ap_uint<32> theirIp, ap_uint<16> myPort, ap_uint<16> theirPort, ap_uint<IF_ID_BITS> ifId)
+			:theirIp(theirIp), myPort(myPort), theirPort(theirPort), ifId(ifId) {}
+};
+
+/** Written by the session lookup controller when a session is created: the
+ *  interface the new session belongs to (see ifIdTable in toe.cpp).
+ */
+struct ifIdInsert
+{
+	ap_uint<16> sessionID;
+	ap_uint<IF_ID_BITS> ifId;
+	ifIdInsert() {}
+	ifIdInsert(ap_uint<16> id, ap_uint<IF_ID_BITS> ifId)
+			:sessionID(id), ifId(ifId) {}
 };
 
 

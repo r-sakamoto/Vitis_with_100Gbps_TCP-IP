@@ -208,12 +208,10 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 
 					stream<openStatus>&				appOpenConnRsp,
-					stream<fourTuple>&				txApp2sLookup_req,
+					stream<txAppLookupQuery>&				txApp2sLookup_req,
 					//stream<ap_uint<1> >&			txApp2portTable_port_req,
 					stream<stateQuery>&				txApp2stateTable_upd_req,
-					stream<event>&					txApp2eventEng_setEvent,
-					stream<openStatus>&				rtTimer2txApp_notification,
-					ap_uint<32>						myIpAddress)
+					stream<event>&					txApp2eventEng_setEvent)
 {
 //#pragma HLS DATAFLOW
 	#pragma HLS INLINE
@@ -288,9 +286,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 				txApp2sLookup_req,
 				//txApp2portTable_port_req,
 				txApp2stateTable_upd_req,
-				txApp2eventEng_mergeEvent,
-				rtTimer2txApp_notification,
-				myIpAddress);
+				txApp2eventEng_mergeEvent);
 
 	// TX App Meta Table
 	tx_app_table(	txSar2txApp_ack_push,
@@ -321,9 +317,7 @@ template void tx_app_interface<DATA_WIDTH>(	stream<appTxMeta>&			appTxDataReqMet
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 
 					stream<openStatus>&				appOpenConnRsp,
-					stream<fourTuple>&				txApp2sLookup_req,
+					stream<txAppLookupQuery>&				txApp2sLookup_req,
 					//stream<ap_uint<1> >&			txApp2portTable_port_req,
 					stream<stateQuery>&				txApp2stateTable_upd_req,
-					stream<event>&					txApp2eventEng_setEvent,
-					stream<openStatus>&				rtTimer2txApp_notification,
-					ap_uint<32>						myIpAddress);
+					stream<event>&					txApp2eventEng_setEvent);

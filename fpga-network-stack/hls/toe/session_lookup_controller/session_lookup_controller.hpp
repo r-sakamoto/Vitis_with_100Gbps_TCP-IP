@@ -59,12 +59,19 @@ struct threeTupleInternal
 	ap_uint<32> theirIp;
 	ap_uint<16>	myPort;
 	ap_uint<16> theirPort;
+	// local interface (stands for my IP address); last so that the bit
+	// positions of the other key fields are those of the single IP core
+	ap_uint<IF_ID_BITS> ifId;
 	threeTupleInternal() {}
-	threeTupleInternal(ap_uint<32> theirIp, ap_uint<16> myPort, ap_uint<16> theirPort)
-	: theirIp(theirIp), myPort(myPort), theirPort(theirPort) {}
+	threeTupleInternal(ap_uint<32> theirIp, ap_uint<16> myPort, ap_uint<16> theirPort, ap_uint<IF_ID_BITS> ifId = 0)
+	: theirIp(theirIp), myPort(myPort), theirPort(theirPort), ifId(ifId) {}
 
 	bool operator<(const threeTupleInternal& other) const
 	{
+		if (ifId != other.ifId)
+		{
+			return ifId < other.ifId;
+		}
 		if (theirIp < other.theirIp)
 		{
 			return true;
@@ -168,6 +175,22 @@ struct revLupInsert
 			:key(key), value(value) {}
 };
 
+/** Entry of the reverse lookup table (session ID -> tuple). The interface ID
+ *  shares a word with the peer port, see reverseLookupTableInterface.
+ */
+struct revLupEntry
+{
+	ap_uint<32> theirIp;
+	ap_uint<16>	myPort;
+	ap_uint<16+IF_ID_BITS> theirPortIf;
+	revLupEntry() {}
+	revLupEntry(const threeTupleInternal& t)
+			:theirIp(t.theirIp), myPort(t.myPort), theirPortIf((t.ifId, t.theirPort)) {}
+	ap_uint<16> theirPort() const { return theirPortIf(15, 0); }
+	ap_uint<IF_ID_BITS> ifId() const { return theirPortIf(15+IF_ID_BITS, 16); }
+	threeTupleInternal tuple() const { return threeTupleInternal(theirIp, myPort, theirPort(), ifId()); }
+};
+
 /** @defgroup session_lookup_controller Session Lookup Controller
  *  @ingroup tcp_module
  */
@@ -175,7 +198,7 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 								stream<sessionLookupReply>&			sLookup2rxEng_rsp,
 								stream<ap_uint<16> >&				stateTable2sLookup_releaseSession,
 								stream<ap_uint<16> >&				sLookup2portTable_releasePort,
-								stream<fourTuple>&					txApp2sLookup_req,
+								stream<txAppLookupQuery>&					txApp2sLookup_req,
 								stream<sessionLookupReply>&			sLookup2txApp_rsp,
 								stream<ap_uint<16> >&				txEng2sLookup_rev_req,
 								stream<fourTuple>&					sLookup2txEng_rev_rsp,
@@ -183,6 +206,7 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 								stream<rtlSessionLookupReply>&		sessionLookup_rsp,
 								stream<rtlSessionUpdateRequest>&	sessionUpdate_req,
 								stream<rtlSessionUpdateReply>&		sessionUpdate_rsp,
+								stream<ifIdInsert>&					sLookup2ifIdTable_insert,
 								//ap_uint<16>&						relSessionCount,
 								ap_uint<16>&						regSessionCount,
-								ap_uint<32>							myIpAddress);
+								ap_uint<32*NUM_INTERFACES>							myIpAddress);

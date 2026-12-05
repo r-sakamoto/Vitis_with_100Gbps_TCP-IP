@@ -43,7 +43,10 @@ const uint32_t NUM_TABLES = 9;
 const uint32_t TABLE_ADDRESS_BITS = ConstLog2(MAX_NUMBER_OF_ENTRIES/(NUM_TABLES-1));
 const uint32_t TABLE_SIZE = (1 << TABLE_ADDRESS_BITS);
 
-const uint32_t KEY_SIZE = 64;
+// {interface ID[1:0], their port[15:0], my port[15:0], their IP[31:0]}: the
+// session key of the TOE (threeTupleInternal), the interface ID stands for
+// the local IP address of a core with several of them
+const uint32_t KEY_SIZE = 66;
 const uint32_t VALUE_SIZE = 16;
 const uint32_t MAX_TRIALS = 12;
 

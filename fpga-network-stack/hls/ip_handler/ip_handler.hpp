@@ -26,6 +26,7 @@
  * EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "../axi_utils.hpp"
+#include "../interfaces.hpp"
 
 const uint16_t ARP = 0x0806;
 const uint16_t IPv4 = 0x0800;
@@ -45,5 +46,5 @@ void ip_handler(hls::stream<net_axis<WIDTH> >&		s_axis_raw,
 				hls::stream<net_axis<WIDTH> >&		m_axis_UDP,
 				hls::stream<net_axis<WIDTH> >&		m_axis_TCP,
 				hls::stream<net_axis<WIDTH> >&		m_axis_ROCE,
-				ap_uint<32>				myIpAddress);
+				ifIpAddresses				myIpAddress);
 

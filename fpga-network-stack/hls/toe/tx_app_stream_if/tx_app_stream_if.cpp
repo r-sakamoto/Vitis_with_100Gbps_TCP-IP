@@ -49,6 +49,9 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 	enum tai_states {READ_REQUEST, READ_META};
 	static tai_states tai_state = READ_REQUEST;
 	static appTxMeta tasi_writeMeta;
+	// session ID as given by the application (may carry the interface ID in
+	// its upper bits), echoed in the response
+	static ap_uint<16> tasi_appSessionID;
 
 	txAppTxSarReply writeSar;
 	sessionState state;
@@ -61,6 +64,8 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 		{
 			// Read sessionID
 			appTxDataReqMetaData.read(tasi_writeMeta);
+			tasi_appSessionID = tasi_writeMeta.sessionID;
+			tasi_writeMeta.sessionID = appSessionId(tasi_writeMeta.sessionID);
 			// Get session state
 			txApp2stateTable_req.write(tasi_writeMeta.sessionID);
 			// Get Ack pointer
@@ -88,13 +93,13 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 			if (state != ESTABLISHED && state != CLOSE_WAIT)
 			{
 				// Notify app about fail
-				appTxDataRsp.write(appTxRsp(tasi_writeMeta.sessionID, tasi_writeMeta.length, maxWriteLength, ERROR_NOCONNCECTION));
+				appTxDataRsp.write(appTxRsp(tasi_appSessionID, tasi_writeMeta.length, maxWriteLength, ERROR_NOCONNCECTION));
 				tai_state = READ_REQUEST;
 			}
 #if !(TCP_NODELAY)
 			else if(tasi_writeMeta.length > maxWriteLength)
 			{
-				appTxDataRsp.write(appTxRsp(tasi_writeMeta.sessionID, tasi_writeMeta.length, maxWriteLength, ERROR_NOSPACE));
+				appTxDataRsp.write(appTxRsp(tasi_appSessionID, tasi_writeMeta.length, maxWriteLength, ERROR_NOSPACE));
 				tai_state = READ_REQUEST;
 
 			}
@@ -103,7 +108,7 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 			//else if (usableWindow < tasi_writeMeta.length)
 			{
 				// Notify app about fail
-				appTxDataRsp.write(appTxRsp(tasi_writeMeta.sessionID, tasi_writeMeta.length, usableWindow, ERROR_NOSPACE));
+				appTxDataRsp.write(appTxRsp(tasi_appSessionID, tasi_writeMeta.length, usableWindow, ERROR_NOSPACE));
 				tai_state = READ_REQUEST;
 			}
 #endif
@@ -116,7 +121,7 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 				pkgAddr(WINDOW_BITS-1, 0) = writeSar.mempt;
 
 				tasi_meta2pkgPushCmd.write(mmCmd(pkgAddr, tasi_writeMeta.length));
-				appTxDataRsp.write(appTxRsp(tasi_writeMeta.sessionID, tasi_writeMeta.length, maxWriteLength, NO_ERROR));
+				appTxDataRsp.write(appTxRsp(tasi_appSessionID, tasi_writeMeta.length, maxWriteLength, NO_ERROR));
 				txAppStream2eventEng_setEvent.write(event(TX, tasi_writeMeta.sessionID, writeSar.mempt, tasi_writeMeta.length));
 				txApp2txSar_upd_req.write(txAppTxSarQuery(tasi_writeMeta.sessionID, writeSar.mempt+tasi_writeMeta.length));
 				tai_state = READ_REQUEST;

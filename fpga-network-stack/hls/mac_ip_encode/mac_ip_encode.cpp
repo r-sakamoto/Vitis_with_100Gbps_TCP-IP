@@ -33,7 +33,9 @@
 template <int WIDTH>
 void extract_ip_address(hls::stream<net_axis<WIDTH> >&		dataIn,
 						hls::stream<net_axis<WIDTH> >&		dataOut,
-						hls::stream<ap_uint<32> >&	arpTableOut,
+						hls::stream<arpTableRequest>&	arpTableOut,
+						hls::stream<ifId_t>&		ifIdFifoOut,
+						ifIpAddresses				myIpAddress,
 						ap_uint<32>					regSubNetMask,
 						ap_uint<32>					regDefaultGateway)
 
@@ -53,13 +55,17 @@ void extract_ip_address(hls::stream<net_axis<WIDTH> >&		dataIn,
 		if (header.isReady() && !metaWritten)
 		{
 			ap_uint<32> dstIpAddress = header.getDstAddr();
+			// the source address tells which interface the packet leaves
+			// from: it gets that interface's source MAC address
+			ifId_t ifId = ifIdOfIpAddress(myIpAddress, header.getSrcAddr());
+			ifIdFifoOut.write(ifId);
 			if ((dstIpAddress & regSubNetMask) == (regDefaultGateway & regSubNetMask))
 			{
-				arpTableOut.write(dstIpAddress);
+				arpTableOut.write(arpTableRequest(dstIpAddress, ifId));
 			}
 			else
 			{
-				arpTableOut.write(regDefaultGateway);
+				arpTableOut.write(arpTableRequest(regDefaultGateway, ifId));
 			}
 			metaWritten = true;
 		}
@@ -136,10 +142,11 @@ void insert_ip_checksum(hls::stream<net_axis<WIDTH> >&		dataIn,
 
 template <int WIDTH>
 void handle_arp_reply (	hls::stream<arpTableReply>&		arpTableIn,
+						hls::stream<ifId_t>&			ifIdFifoIn,
 						hls::stream<net_axis<WIDTH> >&	dataIn,
 						hls::stream<ethHeader<WIDTH> >&	headerOut,
 						hls::stream<net_axis<WIDTH> >&	dataOut,
-						ap_uint<48>					myMacAddress)
+						ifMacAddresses				myMacAddress)
 
 {
 	#pragma HLS PIPELINE II=1
@@ -151,9 +158,10 @@ void handle_arp_reply (	hls::stream<arpTableReply>&		arpTableIn,
 	switch (har_state)
 	{
 	case ARP:
-		if (!arpTableIn.empty() && !dataIn.empty())
+		if (!arpTableIn.empty() && !ifIdFifoIn.empty() && !dataIn.empty())
 		{
 			arpTableReply reply = arpTableIn.read();
+			ifId_t ifId = ifIdFifoIn.read();
 			net_axis<WIDTH> word = dataIn.read();
 
 			if (reply.hit)
@@ -162,7 +170,7 @@ void handle_arp_reply (	hls::stream<arpTableReply>&		arpTableIn,
 				ethHeader<WIDTH> header;
 				header.clear();
 				header.setDstAddress(reply.macAddress);
-				header.setSrcAddress(myMacAddress);
+				header.setSrcAddress(ifMacAddress(myMacAddress, ifId));
 				header.setEthertype(0x0800);
 				headerOut.write(header);
 
@@ -368,8 +376,9 @@ template <int WIDTH>
 void mac_ip_encode( hls::stream<net_axis<WIDTH> >&			dataIn,
 					hls::stream<arpTableReply>&		arpTableIn,
 					hls::stream<net_axis<WIDTH> >&			dataOut,
-					hls::stream<ap_uint<32> >&		arpTableOut,
-					ap_uint<48>					myMacAddress,
+					hls::stream<arpTableRequest>&	arpTableOut,
+					ifMacAddresses				myMacAddress,
+					ifIpAddresses				myIpAddress,
 					ap_uint<32>					regSubNetMask,
 					ap_uint<32>					regDefaultGateway)
 {
@@ -396,12 +405,15 @@ void mac_ip_encode( hls::stream<net_axis<WIDTH> >&			dataIn,
 	static hls::stream<subSums<WIDTH/16> >	subSumFifo("subSumFifo");
 	static hls::stream<ap_uint<16> >		checksumFifo("checksumFifo");
 	static hls::stream<ethHeader<WIDTH> >	headerFifo("headerFifo");
+	// interface of the packets between the header parser and the ARP reply
+	static hls::stream<ifId_t>				ifIdFifo("ifIdFifo");
+	#pragma HLS stream variable=ifIdFifo depth=32
 	#pragma HLS stream variable=subSumFifo depth=2
 	#pragma HLS stream variable=checksumFifo depth=16
 	#pragma HLS stream variable=headerFifo depth=2
 	#pragma HLS aggregate  variable=headerFifo compact=bit
 
-	extract_ip_address(dataIn, dataStreamBuffer0, arpTableOut, regSubNetMask, regDefaultGateway);
+	extract_ip_address(dataIn, dataStreamBuffer0, arpTableOut, ifIdFifo, myIpAddress, regSubNetMask, regDefaultGateway);
 
 	mac_compute_ipv4_checksum(dataStreamBuffer0, dataStreamBuffer1, subSumFifo, true);
 	mac_finalize_ipv4_checksum<WIDTH/16>(subSumFifo, checksumFifo);
@@ -409,7 +421,7 @@ void mac_ip_encode( hls::stream<net_axis<WIDTH> >&			dataIn,
 	insert_ip_checksum(dataStreamBuffer1, checksumFifo, dataStreamBuffer2);
 
 
-	handle_arp_reply(arpTableIn, dataStreamBuffer2, headerFifo, dataStreamBuffer3, myMacAddress);
+	handle_arp_reply(arpTableIn, ifIdFifo, dataStreamBuffer2, headerFifo, dataStreamBuffer3, myMacAddress);
 	mac_lshiftWordByOctet<WIDTH, 1>(((ETH_HEADER_SIZE%WIDTH)/8), dataStreamBuffer3, dataStreamBuffer4);
 	insert_ethernet_header(headerFifo, dataStreamBuffer4, dataOut);
 
@@ -419,8 +431,9 @@ void mac_ip_encode( hls::stream<net_axis<WIDTH> >&			dataIn,
 void mac_ip_encode_top( hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataIn,
 					hls::stream<arpTableReply>&		arpTableIn,
 					hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataOut,
-					hls::stream<ap_uint<32> >&		arpTableOut,
-					ap_uint<48>					myMacAddress,
+					hls::stream<arpTableRequest>&	arpTableOut,
+					ifMacAddresses				myMacAddress,
+					ifIpAddresses				myIpAddress,
 					ap_uint<32>					regSubNetMask,
 					ap_uint<32>					regDefaultGateway)
 {
@@ -433,8 +446,10 @@ void mac_ip_encode_top( hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataIn,
 	#pragma HLS INTERFACE axis register port=arpTableOut name=m_axis_arp_lookup_request
 
 	#pragma HLS aggregate  variable=arpTableIn compact=bit
+	#pragma HLS aggregate  variable=arpTableOut compact=bit
 
 	#pragma HLS INTERFACE ap_none register port=myMacAddress
+	#pragma HLS INTERFACE ap_none register port=myIpAddress
 	#pragma HLS INTERFACE ap_none register port=regSubNetMask
 	#pragma HLS INTERFACE ap_none register port=regDefaultGateway
 
@@ -454,6 +469,7 @@ void mac_ip_encode_top( hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataIn,
                               dataOut_internal,
                               arpTableOut,
                               myMacAddress,
+                              myIpAddress,
                               regSubNetMask,
                               regDefaultGateway);
 

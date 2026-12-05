@@ -79,13 +79,15 @@ void sessionIdManager(	stream<ap_uint<14> >&		new_id,
 void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 						stream<rtlSessionUpdateReply>&			sessionInsert_rsp,
 						stream<sessionLookupQuery>&			rxEng2sLooup_req,
-						stream<fourTuple>&					txApp2sLookup_req,
+						stream<txAppLookupQuery>&					txApp2sLookup_req,
 						stream<ap_uint<14> >&					sessionIdFreeList,
 						stream<rtlSessionLookupRequest>&		sessionLookup_req,
 						stream<sessionLookupReply>&				sLookup2rxEng_rsp,
 						stream<sessionLookupReply>&				sLookup2txApp_rsp,
 						stream<rtlSessionUpdateRequest>&		sessionInsert_req,
-						stream<revLupInsert>&					reverseTableInsertFifo)
+						stream<revLupInsert>&					reverseTableInsertFifo,
+						stream<ifIdInsert>&						sLookup2ifIdTable_insert,
+						ap_uint<32*NUM_INTERFACES>				myIpAddress)
 {
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
@@ -96,7 +98,7 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 	static stream<sessionLookupQueryInternal>		slc_queryCache("slc_queryCache");
 	#pragma HLS STREAM variable=slc_queryCache depth=8
 
-	fourTuple toeTuple;
+	txAppLookupQuery appQuery;
 	threeTupleInternal tuple;
 	sessionLookupQuery query;
 	sessionLookupQueryInternal intQuery;
@@ -113,11 +115,11 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 	case LUP_REQ:
 		if (!txApp2sLookup_req.empty())
 		{
-			txApp2sLookup_req.read(toeTuple);
-			intQuery.tuple.theirIp = toeTuple.dstIp;
-			intQuery.tuple.theirPort = toeTuple.dstPort;
-			//intQuery.tuple.myIp = toeTuple.srcIp;
-			intQuery.tuple.myPort = toeTuple.srcPort;
+			txApp2sLookup_req.read(appQuery);
+			intQuery.tuple.theirIp = appQuery.theirIp;
+			intQuery.tuple.theirPort = appQuery.theirPort;
+			intQuery.tuple.myPort = appQuery.myPort;
+			intQuery.tuple.ifId = appQuery.ifId;
 			intQuery.allowCreation = true;
 			intQuery.source = TX_APP;
 			sessionLookup_req.write(rtlSessionLookupRequest(intQuery.tuple, intQuery.source));
@@ -129,7 +131,8 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 			rxEng2sLooup_req.read(query);
 			intQuery.tuple.theirIp = query.tuple.srcIp;
 			intQuery.tuple.theirPort = query.tuple.srcPort;
-			//intQuery.tuple.myIp = query.tuple.dstIp;
+			// my IP address is part of the key as the interface it belongs to
+			intQuery.tuple.ifId = ifIdOfIpAddress(myIpAddress, query.tuple.dstIp);
 			intQuery.tuple.myPort = query.tuple.dstPort;
 			intQuery.allowCreation = query.allowCreation;
 			intQuery.source = RX;
@@ -154,11 +157,11 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 			{
 				if (lupReply.source == RX)
 				{
-					sLookup2rxEng_rsp.write(sessionLookupReply(lupReply.sessionID, lupReply.hit));
+					sLookup2rxEng_rsp.write(sessionLookupReply(lupReply.sessionID, lupReply.hit, intQuery.tuple.ifId));
 				}
 				else
 				{
-					sLookup2txApp_rsp.write(sessionLookupReply(lupReply.sessionID, lupReply.hit));
+					sLookup2txApp_rsp.write(sessionLookupReply(lupReply.sessionID, lupReply.hit, intQuery.tuple.ifId));
 				}
 				slc_fsmState = LUP_REQ;
 			}
@@ -171,16 +174,17 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 		{
 			sessionInsert_rsp.read(insertReply);
 			slc_insertTuples.read(tuple);
-			//updateReplies.write(sessionLookupReply(insertReply.sessionID, true));
+			//updateReplies.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
 			if (insertReply.source == RX)
 			{
-				sLookup2rxEng_rsp.write(sessionLookupReply(insertReply.sessionID, true));
+				sLookup2rxEng_rsp.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
 			}
 			else
 			{
-				sLookup2txApp_rsp.write(sessionLookupReply(insertReply.sessionID, true));
+				sLookup2txApp_rsp.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
 			}
 			reverseTableInsertFifo.write(revLupInsert(insertReply.sessionID, tuple));
+			sLookup2ifIdTable_insert.write(ifIdInsert(insertReply.sessionID, tuple.ifId));
 			slc_fsmState = LUP_REQ;
 		}
 		break;
@@ -246,12 +250,15 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 									stream<ap_uint<16> >& sLookup2portTable_releasePort,
 									stream<rtlSessionUpdateRequest> & deleteCache,
 									stream<fourTuple>& sLookup2txEng_rev_rsp,
-									ap_uint<32>						myIpAddress)
+									ap_uint<32*NUM_INTERFACES>						myIpAddress)
 {
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
 
-	static threeTupleInternal reverseLookupTable[MAX_SESSIONS];
+	// The interface ID is stored in the same word as the peer port: every
+	// field of the entry becomes its own block RAM, and 16 + IF_ID_BITS bits
+	// still fit the 18 bit wide one the port already takes.
+	static revLupEntry reverseLookupTable[MAX_SESSIONS];
 	#pragma HLS bind_storage variable=reverseLookupTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=reverseLookupTable inter false
 	static bool tupleValid[MAX_SESSIONS];
@@ -260,12 +267,13 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 	revLupInsert 		insert;
 	fourTuple			toeTuple;
 	threeTupleInternal	releaseTuple;
+	revLupEntry			entry;
 	ap_uint<16>			sessionID;
 
 	if (!revTableInserts.empty())
 	{
 		revTableInserts.read(insert);
-		reverseLookupTable[insert.key] = insert.value;
+		reverseLookupTable[insert.key] = revLupEntry(insert.value);
 		tupleValid[insert.key] = true;
 
 	}
@@ -273,7 +281,7 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 	else if (!stateTable2sLookup_releaseSession.empty())
 	{
 		stateTable2sLookup_releaseSession.read(sessionID);
-		releaseTuple = reverseLookupTable[sessionID];
+		releaseTuple = reverseLookupTable[sessionID].tuple();
 		if (tupleValid[sessionID]) // if valid
 		{
 			// myPort is stored in network byte order (see tx_app_if / rx path
@@ -289,10 +297,12 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 	else if (!txEng2sLookup_rev_req.empty())
 	{
 		txEng2sLookup_rev_req.read(sessionID);
-		toeTuple.srcIp = myIpAddress;
-		toeTuple.dstIp = reverseLookupTable[sessionID].theirIp;
-		toeTuple.srcPort = reverseLookupTable[sessionID].myPort;
-		toeTuple.dstPort = reverseLookupTable[sessionID].theirPort;
+		entry = reverseLookupTable[sessionID];
+		// the source address is the one of the interface the session is on
+		toeTuple.srcIp = ifIpAddress(myIpAddress, entry.ifId());
+		toeTuple.dstIp = entry.theirIp;
+		toeTuple.srcPort = entry.myPort;
+		toeTuple.dstPort = entry.theirPort();
 		sLookup2txEng_rev_rsp.write(toeTuple);
 	}
 }
@@ -318,7 +328,7 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 								stream<sessionLookupReply>&			sLookup2rxEng_rsp,
 								stream<ap_uint<16> >&				stateTable2sLookup_releaseSession,
 								stream<ap_uint<16> >&				sLookup2portTable_releasePort,
-								stream<fourTuple>&					txApp2sLookup_req,
+								stream<txAppLookupQuery>&					txApp2sLookup_req,
 								stream<sessionLookupReply>&			sLookup2txApp_rsp,
 								stream<ap_uint<16> >&				txEng2sLookup_rev_req,
 								stream<fourTuple>&					sLookup2txEng_rev_rsp,
@@ -328,8 +338,9 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 								//stream<rtlSessionUpdateRequest>&	sessionInsert_req,
 								//stream<rtlSessionUpdateRequest>&	sessionDelete_req,
 								stream<rtlSessionUpdateReply>&		sessionUpdate_rsp,
+								stream<ifIdInsert>&					sLookup2ifIdTable_insert,
 								ap_uint<16>& regSessionCount,
-								ap_uint<32>						myIpAddress)
+								ap_uint<32*NUM_INTERFACES>						myIpAddress)
 {
 //#pragma HLS DATAFLOW
 #pragma HLS INLINE
@@ -366,8 +377,9 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 						sLookup2rxEng_rsp,
 						sLookup2txApp_rsp,
 						sessionInsert_req,
-						reverseLupInsertFifo
-						);//regSessionCount);
+						reverseLupInsertFifo,
+						sLookup2ifIdTable_insert,
+						myIpAddress);
 
 	updateRequestSender(sessionInsert_req,
 						sessionDelete_req,

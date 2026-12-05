@@ -46,7 +46,8 @@ using namespace hls;
  *  @param[in]		txAppSessionLookupIn
  *  @param[in]		portTableIn
  *  @param[in]		stateTableIn
- *  @param[in]		conEstablishedIn
+ *  @param[in]		conEstablishedIn, results of open requests from the rx engine
+ *					and the retransmit timer, session ID with interface ID
  *  @param[out]		appOpenConOut
  *  @param[out]		txAppSessionLookupOut
  *  @param[out]		portTableOut
@@ -61,12 +62,10 @@ void tx_app_if(	stream<ipTuple>&				appOpenConnReq,
 				stream<sessionState>&			stateTable2txApp_upd_rsp,
 				stream<openStatus>&				conEstablishedIn, //alter
 				stream<openStatus>&				appOpenConnRsp,
-				stream<fourTuple>&				txApp2sLookup_req,
+				stream<txAppLookupQuery>&				txApp2sLookup_req,
 				//stream<ap_uint<1> >&			txApp2portTable_port_req,
 				stream<stateQuery>&				txApp2stateTable_upd_req,
-				stream<event>&					txApp2eventEng_setEvent,
-				stream<openStatus>&				rtTimer2txApp_notification,
-				ap_uint<32>						myIpAddress)
+				stream<event>&					txApp2eventEng_setEvent)
 {
 #pragma HLS INLINE off
 #pragma HLS pipeline II=1
@@ -87,7 +86,8 @@ void tx_app_if(	stream<ipTuple>&				appOpenConnReq,
 		appOpenConnReq.read(server_addr);
 		portTable2txApp_port_rsp.read(freePort);
 		// Implicit creationAllowed <= true
-		txApp2sLookup_req.write(fourTuple(myIpAddress, reverse(server_addr.ip_address), reverse(freePort), reverse(server_addr.ip_port)));
+		// the local address is selected by the interface ID of the request
+		txApp2sLookup_req.write(txAppLookupQuery(reverse(server_addr.ip_address), reverse(freePort), reverse(server_addr.ip_port), server_addr.ifId));
 		//tai_waitFreePort = false;
 	}
 
@@ -106,8 +106,9 @@ void tx_app_if(	stream<ipTuple>&				appOpenConnReq,
 			}
 			else
 			{
-				// Tell application that openConnection failed
-				appOpenConnRsp.write(openStatus(0, false));
+				// Tell application that openConnection failed (there is no
+				// session, only the interface of the request is reported)
+				appOpenConnRsp.write(openStatus(appSessionHandle(0, session.ifId), false));
 			}
 		}
 		else if (!conEstablishedIn.empty())
@@ -116,13 +117,11 @@ void tx_app_if(	stream<ipTuple>&				appOpenConnReq,
 			conEstablishedIn.read(openSessionStatus);
 			appOpenConnRsp.write(openSessionStatus);
 		}
-		else if (!rtTimer2txApp_notification.empty())
-		{
-			appOpenConnRsp.write(rtTimer2txApp_notification.read());
-		}
 		else if(!closeConnReq.empty()) // Close Request
 		{
 			closeConnReq.read(tai_closeSessionID);
+			// the request may carry the interface ID, only the session is used
+			tai_closeSessionID = appSessionId(tai_closeSessionID);
 			txApp2stateTable_upd_req.write(stateQuery(tai_closeSessionID));
 			tai_fsmState = CLOSE_CONN;
 		}

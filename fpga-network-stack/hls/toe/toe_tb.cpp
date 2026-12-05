@@ -263,6 +263,7 @@ void iperf(	stream<ap_uint<16> >& listenPort, stream<bool>& listenPortStatus,
 			rxDataOut.write(currWord);
 			if (dualTest) {
 				tuple.ip_address = 0x0a010101;
+				tuple.ifId = 0;
 				tuple.ip_port = currWord.data(31, 16);
 				openConnection.write(tuple);
 			}

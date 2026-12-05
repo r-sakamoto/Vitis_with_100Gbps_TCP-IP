@@ -30,6 +30,7 @@
 
 #include "../axi_utils.hpp"
 #include "../packet.hpp"
+#include "../interfaces.hpp"
 
 #define ARP_HEADER_SIZE 336
 
@@ -56,14 +57,27 @@ struct arpTableReply
 			:macAddress(macAdd), hit(hit) {}
 };
 
+// Lookup of the MAC address of an IP address. If the address is not in the
+// table yet, the ARP request is sent from the interface given here (the one
+// the packet that needs the address leaves from).
+struct arpTableRequest
+{
+	ap_uint<32>	ipAddress;
+	ifId_t		ifId;
+	arpTableRequest() {}
+	arpTableRequest(ap_uint<32> ipAddress, ifId_t ifId)
+			:ipAddress(ipAddress), ifId(ifId) {}
+};
+
 struct arpReplyMeta
 {
 	ap_uint<48>   srcMacAddr;
 	ap_uint<48>   senderHwAddr;
 	ap_uint<32>   senderProtoAddr;
+	ifId_t        ifId; //interface whose address was asked for
 	arpReplyMeta() {}
-	arpReplyMeta(ap_uint<48> srcMacAddr, ap_uint<48> senderHwAddr, ap_uint<32> senderProtoAddr)
-		:srcMacAddr(srcMacAddr), senderHwAddr(senderHwAddr), senderProtoAddr(senderProtoAddr) {}
+	arpReplyMeta(ap_uint<48> srcMacAddr, ap_uint<48> senderHwAddr, ap_uint<32> senderProtoAddr, ifId_t ifId)
+		:srcMacAddr(srcMacAddr), senderHwAddr(senderHwAddr), senderProtoAddr(senderProtoAddr), ifId(ifId) {}
 };
 
 /* *
@@ -161,13 +175,13 @@ public:
 
 template <int WIDTH>
 void arp_server_subnet(	hls::stream<net_axis<WIDTH> >&          arpDataIn,
-                  	  	hls::stream<ap_uint<32> >&     macIpEncode_req,
+                  	  	hls::stream<arpTableRequest>&  macIpEncode_req,
                   	  	hls::stream<ap_uint<32> >&     hostIpEncode_req,
 				        hls::stream<net_axis<WIDTH> >&          arpDataOut,
 				        hls::stream<arpTableReply>&    macIpEncode_rsp,
 				        hls::stream<arpTableReply>&    hostIpEncode_rsp,
-							ap_uint<48> myMacAddress,
-							ap_uint<32> myIpAddress,
+							ifMacAddresses myMacAddress,
+							ifIpAddresses myIpAddress,
 							ap_uint<16>&			regRequestCount,
 							ap_uint<16>&			regReplyCount);
 

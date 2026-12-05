@@ -32,7 +32,7 @@ template <int WIDTH>
 void process_arp_pkg(	hls::stream<net_axis<WIDTH> >&		dataIn,
 						hls::stream<arpReplyMeta>&	arpReplyMetaFifo,
 						hls::stream<arpTableEntry>& arpTableInsertFifo,
-                      	ap_uint<32>             myIpAddress,
+                      	ifIpAddresses           myIpAddress,
 						ap_uint<16>&			regRequestCount,
 						ap_uint<16>&			regReplyCount)
 {
@@ -50,12 +50,15 @@ void process_arp_pkg(	hls::stream<net_axis<WIDTH> >&		dataIn,
 
 		if (word.last)
 		{
-			if (header.getTargetProtoAddr() == myIpAddress)
+			// requests for and replies to any of the interfaces
+			ap_uint<32> targetProtoAddr = header.getTargetProtoAddr();
+			if (isIfIpAddress(myIpAddress, targetProtoAddr))
 			{
 				if (header.isRequest())
 				{
-					// Trigger ARP reply
-					arpReplyMetaFifo.write(arpReplyMeta(header.getSrcMacAddr(), header.getSenderHwAddr(), header.getSenderProtoAddr()));
+					// Trigger ARP reply, with the addresses of the interface that was asked for
+					arpReplyMetaFifo.write(arpReplyMeta(header.getSrcMacAddr(), header.getSenderHwAddr(), header.getSenderProtoAddr(),
+														ifIdOfIpAddress(myIpAddress, targetProtoAddr)));
 					pag_requestCounter++;
 					regRequestCount = pag_requestCounter;
 				}
@@ -73,10 +76,10 @@ void process_arp_pkg(	hls::stream<net_axis<WIDTH> >&		dataIn,
 
 template <int WIDTH>
 void generate_arp_pkg(	hls::stream<arpReplyMeta>&     arpReplyMetaFifo,
-						hls::stream<ap_uint<32> >&     arpRequestMetaFifo,
+						hls::stream<arpTableRequest>&  arpRequestMetaFifo,
 						hls::stream<net_axis<WIDTH> >&          dataOut,
-						ap_uint<48>				  myMacAddress,
-						ap_uint<32>               myIpAddress)
+						ifMacAddresses			  myMacAddress,
+						ifIpAddresses             myIpAddress)
 {
 	#pragma HLS PIPELINE II=1
 	#pragma HLS INLINE off
@@ -86,7 +89,7 @@ void generate_arp_pkg(	hls::stream<arpReplyMeta>&     arpReplyMetaFifo,
 	static arpHeader<WIDTH> header;
 	static ap_uint<4>		headerCount = 0;
 	static arpReplyMeta		replyMeta;
-	static ap_uint<32>		inputIP;
+	arpTableRequest			request;
 	static ap_uint<8> 		remainingLength;
 
 	switch (gap_state)
@@ -97,10 +100,10 @@ void generate_arp_pkg(	hls::stream<arpReplyMeta>&     arpReplyMetaFifo,
 		{
 			arpReplyMetaFifo.read(replyMeta);
 			header.setDstMacAddr(replyMeta.srcMacAddr);
-			header.setSrcMacAddr(myMacAddress);
+			header.setSrcMacAddr(ifMacAddress(myMacAddress, replyMeta.ifId));
 			header.setReply();
-			header.setSenderHwAddr(myMacAddress);
-			header.setSenderProtoAddr(myIpAddress);
+			header.setSenderHwAddr(ifMacAddress(myMacAddress, replyMeta.ifId));
+			header.setSenderProtoAddr(ifIpAddress(myIpAddress, replyMeta.ifId));
 			header.setTargetHwAddr(replyMeta.senderHwAddr);
 			header.setTargetProtoAddr(replyMeta.senderProtoAddr);
 			std::cout << "reply" << std::endl;
@@ -108,14 +111,14 @@ void generate_arp_pkg(	hls::stream<arpReplyMeta>&     arpReplyMetaFifo,
 		}
 		else if (!arpRequestMetaFifo.empty())
 		{
-			arpRequestMetaFifo.read(inputIP);
+			arpRequestMetaFifo.read(request);
 			header.setDstMacAddr(BROADCAST_MAC);
-			header.setSrcMacAddr(myMacAddress);
+			header.setSrcMacAddr(ifMacAddress(myMacAddress, request.ifId));
 			header.setRequest();
-			header.setSenderHwAddr(myMacAddress);
-			header.setSenderProtoAddr(myIpAddress);
+			header.setSenderHwAddr(ifMacAddress(myMacAddress, request.ifId));
+			header.setSenderProtoAddr(ifIpAddress(myIpAddress, request.ifId));
 			header.setTargetHwAddr(0);
-			header.setTargetProtoAddr(inputIP);
+			header.setTargetProtoAddr(request.ipAddress);
 			std::cout << "reqest" << std::endl;
 			gap_state = HEADER;
 		}
@@ -165,11 +168,11 @@ void generate_arp_pkg(	hls::stream<arpReplyMeta>&     arpReplyMetaFifo,
 }
 
 void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
-                stream<ap_uint<32> >&     	macIpEncode_req,
+                stream<arpTableRequest>&  	macIpEncode_req,
                 stream<ap_uint<32> >&     	hostIpEncode_req,
                 stream<arpTableReply>&		macIpEncode_rsp,
                 stream<arpTableReply>&		hostIpEncode_rsp,
-                stream<ap_uint<32> >&		arpRequestMetaFifo)
+                stream<arpTableRequest>&	arpRequestMetaFifo)
 {
 #pragma HLS PIPELINE II=1
 
@@ -178,6 +181,7 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	#pragma HLS DEPENDENCE variable=arpTable inter false
 
 	ap_uint<32>			query_ip;
+	arpTableRequest		query;
 	arpTableEntry		currEntry;
 
 
@@ -188,12 +192,12 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	}
 	else if (!macIpEncode_req.empty())
 	{
-		macIpEncode_req.read(query_ip);
-		currEntry = arpTable[query_ip(31,24)];
+		macIpEncode_req.read(query);
+		currEntry = arpTable[query.ipAddress(31,24)];
 		if (!currEntry.valid)
 		{
-			// send ARP request
-			arpRequestMetaFifo.write(query_ip);
+			// send ARP request from the interface the packet leaves from
+			arpRequestMetaFifo.write(query);
 		}
 		macIpEncode_rsp.write(arpTableReply(currEntry.macAddress, currEntry.valid));
 	}
@@ -203,8 +207,8 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 		currEntry = arpTable[query_ip(31,24)];
 		if (!currEntry.valid)
 		{
-			// send ARP request
-			arpRequestMetaFifo.write(query_ip);
+			// send ARP request (the host lookup has no interface: from interface 0)
+			arpRequestMetaFifo.write(arpTableRequest(query_ip, 0));
 		}
 		hostIpEncode_rsp.write(arpTableReply(currEntry.macAddress, currEntry.valid));
 	}
@@ -213,13 +217,13 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 
 template<int WIDTH>
 void arp_server_subnet(	hls::stream<net_axis<WIDTH> >&          arpDataIn,
-                  	  	hls::stream<ap_uint<32> >&     macIpEncode_req,
+                  	  	hls::stream<arpTableRequest>&  macIpEncode_req,
                   	  	hls::stream<ap_uint<32> >&     hostIpEncode_req,
 				        hls::stream<net_axis<WIDTH> >&          arpDataOut,
 				        hls::stream<arpTableReply>&    macIpEncode_rsp,
 				        hls::stream<arpTableReply>&    hostIpEncode_rsp,
-				        ap_uint<48>				myMacAddress,
-				        ap_uint<32>				myIpAddress,
+				        ifMacAddresses				myMacAddress,
+				        ifIpAddresses				myIpAddress,
 						ap_uint<16>&			regRequestCount,
 						ap_uint<16>&			regReplyCount)
 {
@@ -229,9 +233,9 @@ void arp_server_subnet(	hls::stream<net_axis<WIDTH> >&          arpDataIn,
 	#pragma HLS STREAM variable=arpReplyMetaFifo depth=4
 	#pragma HLS aggregate variable=arpReplyMetaFifo compact=bit 
 
-	static hls::stream<ap_uint<32> >   arpRequestMetaFifo("arpRequestMetaFifo");
+	static hls::stream<arpTableRequest>   arpRequestMetaFifo("arpRequestMetaFifo");
 	#pragma HLS STREAM variable=arpRequestMetaFifo depth=4
-	//#pragma HLS aggregate variable=arpRequestMetaFifo compact=bit 
+	#pragma HLS aggregate variable=arpRequestMetaFifo compact=bit 
 
 	static hls::stream<arpTableEntry>    arpTableInsertFifo("arpTableInsertFifo");
 	#pragma HLS STREAM variable=arpTableInsertFifo depth=4
@@ -259,13 +263,13 @@ void arp_server_subnet(	hls::stream<net_axis<WIDTH> >&          arpDataIn,
 }
 
 void arp_server_subnet_top(	hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&          arpDataIn,
-                  	  	hls::stream<ap_uint<32> >&     macIpEncode_req,
+                  	  	hls::stream<arpTableRequest>&  macIpEncode_req,
                   	  	hls::stream<ap_uint<32> >&     hostIpEncode_req,
 				        hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&          arpDataOut,
 				        hls::stream<arpTableReply>&    macIpEncode_rsp,
 				        hls::stream<arpTableReply>&    hostIpEncode_rsp,
-				        ap_uint<48>				myMacAddress,
-				        ap_uint<32>				myIpAddress,
+				        ifMacAddresses				myMacAddress,
+				        ifIpAddresses				myIpAddress,
 						ap_uint<16>&			regRequestCount,
 						ap_uint<16>&			regReplyCount)
 {
@@ -278,6 +282,7 @@ void arp_server_subnet_top(	hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&         
 	#pragma HLS INTERFACE axis register port=macIpEncode_rsp name=m_axis_arp_lookup_reply
 	#pragma HLS INTERFACE axis register port=hostIpEncode_req name=s_axis_host_arp_lookup_request
 	#pragma HLS INTERFACE axis register port=hostIpEncode_rsp name=m_axis_host_arp_lookup_reply
+	#pragma HLS aggregate variable=macIpEncode_req compact=bit
 	#pragma HLS aggregate variable=macIpEncode_rsp compact=bit
 	#pragma HLS aggregate variable=hostIpEncode_rsp compact=bit
     #pragma HLS INTERFACE ap_none register port=myMacAddress
