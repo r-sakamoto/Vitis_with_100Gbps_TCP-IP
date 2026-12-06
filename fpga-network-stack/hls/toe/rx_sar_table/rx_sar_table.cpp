@@ -49,11 +49,13 @@ void rx_sar_table(	stream<rxSarRecvd>&			rxEng2rxSar_upd_req,
 {
 
 	static rxSarEntry rx_table[MAX_SESSIONS];
+	#pragma HLS reset variable=rx_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 
 #pragma HLS PIPELINE II=1
 
 #pragma HLS bind_storage variable=rx_table type=RAM_T2P impl=BRAM
 #pragma HLS DEPENDENCE variable=rx_table inter false
+	TOE_CLEAR_AFTER_RESET(rxs, MAX_SESSIONS, rx_table[clrIdx] = rxSarEntry();)
 
 	// Access from the Tx Engine: read, plus a conditional advance of the
 	// SWS-avoidance advertised edge
@@ -110,7 +112,11 @@ void rx_sar_table(	stream<rxSarRecvd>&			rxEng2rxSar_upd_req,
 		}
 		else
 		{
-			rxSar2rxApp_upd_rsp.write(rxSarAppd(in_appd.sessionID, rx_table[in_appd.sessionID].appd));
+			rxSarEntry appEntry = rx_table[in_appd.sessionID];
+			rxSarAppd appRsp(in_appd.sessionID, appEntry.appd);
+			ap_uint<WINDOW_BITS> appFree = (appEntry.appd - ((ap_uint<WINDOW_BITS>)appEntry.recvd)) - 1;
+			appRsp.winLow = (appFree < (ap_uint<WINDOW_BITS>)(BUFFER_SIZE/2));
+			rxSar2rxApp_upd_rsp.write(appRsp);
 		}
 	}
 	// Read or Write access from the Rx Engine

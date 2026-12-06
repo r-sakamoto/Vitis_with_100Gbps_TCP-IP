@@ -259,10 +259,13 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 	// field of the entry becomes its own block RAM, and 16 + IF_ID_BITS bits
 	// still fit the 18 bit wide one the port already takes.
 	static revLupEntry reverseLookupTable[MAX_SESSIONS];
+	#pragma HLS reset variable=reverseLookupTable off // cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=reverseLookupTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=reverseLookupTable inter false
 	static bool tupleValid[MAX_SESSIONS];
+	#pragma HLS reset variable=tupleValid off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS DEPENDENCE variable=tupleValid inter false
+	TOE_CLEAR_AFTER_RESET(rlt, MAX_SESSIONS, reverseLookupTable[clrIdx] = revLupEntry(threeTupleInternal(0, 0, 0, 0)); tupleValid[clrIdx] = false;)
 
 	revLupInsert 		insert;
 	fourTuple			toeTuple;

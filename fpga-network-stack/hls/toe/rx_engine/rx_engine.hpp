@@ -28,6 +28,29 @@
 #include "../toe.hpp"
 #include "../toe_internals.hpp"
 
+// NetRV patch (fpga/u25/patches): notification inside the rx engine with a window-sized length. Filling a receive
+// gap can make 64 KiB or more contiguous at once; appNotification.length is 16 bits, so the delayer splits it.
+struct appNotificationW
+{
+	ap_uint<16>			sessionID;
+	ap_uint<WINDOW_BITS+1>	length;
+	ap_uint<32>			ipAddress;
+	ap_uint<16>			dstPort;
+	bool				closed;
+	appNotificationW() {}
+	appNotificationW(ap_uint<16> id, ap_uint<WINDOW_BITS+1> len, ap_uint<32> addr, ap_uint<16> port)
+				:sessionID(id), length(len), ipAddress(addr), dstPort(port), closed(false) {}
+	appNotificationW(ap_uint<16> id, ap_uint<32> addr, ap_uint<16> port, bool closed)
+				:sessionID(id), length(0), ipAddress(addr),  dstPort(port), closed(closed) {}
+	appNotificationW(ap_uint<16> id, ap_uint<WINDOW_BITS+1> len, ap_uint<32> addr, ap_uint<16> port, bool closed)
+			:sessionID(id), length(len), ipAddress(addr), dstPort(port), closed(closed) {}
+};
+#if !(RX_DDR_BYPASS)
+typedef appNotificationW rxFsmNotification;
+#else
+typedef appNotification rxFsmNotification;
+#endif
+
 struct optionalFieldsMeta
 {
 	ap_uint<4>	dataOffset;

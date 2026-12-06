@@ -288,6 +288,9 @@ module tb_toe_top;
   //                saddr[63:32], tag[67:64], rsvd[71:68]
   //---------------------------------------------------------------------------
   byte unsigned tx_mem [longint unsigned];
+  // cycles between the end of a TX buffer write and its commit to tx_mem + status
+  // (a DDR write that is still in flight; 0 = written as the data arrives)
+  int txwr_lat = 0;
 
   typedef struct packed { bit [31:0] saddr; bit [22:0] bbt; } memcmd_t;
   memcmd_t txwr_cmds[$];
@@ -320,13 +323,15 @@ module tb_toe_top;
       while (txwr_cmds.size() == 0) @(posedge ap_clk);
       c = txwr_cmds.pop_front();
       addr = c.saddr; remaining = c.bbt;
+      begin
+      longint unsigned pa[$]; byte unsigned pd[$];
       txwr_tready <= 1;
       while (remaining > 0) begin
         @(posedge ap_clk);
         if (txwr_tvalid && txwr_tready) begin
           for (int i = 0; i < 8; i++) begin
             if (remaining > 0 && txwr_tkeep[i]) begin
-              tx_mem[addr] = txwr_tdata[8*i +: 8];
+              pa.push_back(addr); pd.push_back(txwr_tdata[8*i +: 8]);
               addr++; remaining--;
             end
           end
@@ -334,6 +339,9 @@ module tb_toe_top;
         end
       end
       txwr_tready <= 0;
+      repeat (txwr_lat) @(posedge ap_clk);
+      foreach (pa[i]) tx_mem[pa[i]] = pd[i];
+      end
       // status: okay=1 at bit7 (tag[3:0], interr, decerr, slverr, okay)
       txwr_sts_tdata  <= 8'h80;
       txwr_sts_tvalid <= 1;
@@ -1227,6 +1235,101 @@ module tb_toe_top;
   //---------------------------------------------------------------------------
   // Tests
   //---------------------------------------------------------------------------
+  // NetRV patch 0004: after a reset every table owner clears its table, one entry per cycle;
+  // the port tables (32768 entries) take longest
+  localparam int TOE_CLEAR_CYCLES = 34000;
+
+  // reset of a running TOE (the network soft reset of the U25 shell). The session lookup
+  // (hash_table, outside the TOE) is reset together with it: forget the CAM model too.
+  task automatic toe_soft_reset();
+    ap_rst_n = 0;
+    repeat (100) @(posedge ap_clk);
+    cam.delete();
+    notif_q.delete(); listen_rsp_q.delete(); net_pkts.delete();
+    txrsp_q.delete(); rxmeta_q.delete(); openrsp_q.delete();
+    ap_rst_n = 1;
+    repeat (TOE_CLEAR_CYCLES) @(posedge ap_clk);
+  endtask
+
+  // soft reset with an established session: the TOE must forget the session and the listening
+  // port. Before patch 0004 the session-ID allocator restarted while the state table kept the old
+  // session ESTABLISHED, so the SYN of a new connection that got the same ID was answered with an
+  // ACK of the old session instead of a SYN-ACK (seen on the U25 as host RSTs).
+  task automatic test_soft_reset();
+    bytes_t p, pay, d;
+    bit ok;
+    notif_t n;
+    txrsp_t rsp;
+    byte unsigned rdata[$];
+    bit [15:0] sid;
+
+    // 1) established session with data, left open
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80) accepted");
+    do_passive_handshake(16'd80, 16'd41020, 32'h1000_0000);
+    if (err_count) return;
+    pay = gen_payload(32, 8'h21);
+    peer_send_seg(F_ACK, pay);
+    wait_notif(n, 100000, ok);
+    tb_check(ok && n.length == 32, "data of the first session");
+    if (!ok) return;
+    peer_seq += 32;
+    app_read(n.sessionID, 32, rdata);
+    repeat (5000) @(posedge ap_clk);
+
+    // 2) soft reset
+    toe_soft_reset();
+
+    // 3) the listening port is forgotten: a SYN to port 80 gets a RST
+    net_send(make_tcp(PEER_IP, TOE_IP, 16'd41021, 16'd80, 32'h2000_0000, 0, F_SYN, 16'hFFFF,
+                      syn_options(1), no_bytes()));
+    expect_flags(F_RST, "RST for a SYN to a port that is no longer listened on", p, 100000, 0);
+    if (err_count) return;
+
+    // 4) listen again, connect with the 4-tuple of the old session and a new ISN
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80) accepted after the reset");
+    do_passive_handshake(16'd80, 16'd41020, 32'h5000_0000);
+    if (err_count) return;
+
+    // 5) data in both directions on the new session
+    pay = gen_payload(64, 8'h41);
+    peer_send_seg(F_ACK, pay);
+    wait_notif(n, 100000, ok);
+    tb_check(ok, "data notification of the new session");
+    if (!ok) return;
+    tb_check(n.length == 64, $sformatf("notification length=%0d expected 64", n.length));
+    sid = n.sessionID;
+    peer_seq += 64;
+    app_read(sid, 64, rdata);
+    tb_check(rdata.size() == 64, "app_read got 64 bytes");
+    for (int i = 0; i < 64 && i < rdata.size(); i++)
+      if (rdata[i] != pay[i]) begin
+        tb_check(0, $sformatf("payload byte %0d mismatch: %h != %h", i, rdata[i], pay[i]));
+        break;
+      end
+    expect_flags(F_ACK, "ACK of the new session's data", p, 300000, 0);
+    if (err_count) return;
+    tb_check(f_ack(p) == peer_seq, $sformatf("data ACK ack=%0d expected %0d", f_ack(p), peer_seq));
+
+    pay = gen_payload(100, 8'h61);
+    app_send(sid, pay, rsp);
+    tb_check(rsp.error == 0, $sformatf("app_send error=%0d", rsp.error));
+    expect_flags(F_ACK, "data segment of the new session", p, 300000, 1);
+    if (err_count) return;
+    tb_check(f_seq(p) == peer_ack, $sformatf("TX seq=%0d expected %0d", f_seq(p), peer_ack));
+    d = f_payload(p);
+    tb_check(d.size() == 100, $sformatf("TX payload length=%0d expected 100", d.size()));
+    for (int i = 0; i < 100 && i < d.size(); i++)
+      if (d[i] != pay[i]) begin
+        tb_check(0, $sformatf("TX byte %0d mismatch: %h != %h", i, d[i], pay[i]));
+        break;
+      end
+    peer_ack += 100;
+    peer_send_seg(F_ACK, no_bytes());
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
   task automatic test_passive_open();
     bytes_t p, pay;
     bit ok;
@@ -2641,6 +2744,71 @@ module tb_toe_top;
     peer_send_seg(F_ACK, segC);
     wait_notif(n, 200000, ok);
     tb_check(ok && n.length == 100, "rx path alive after overlap handling");
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+  // NetRV patch regression: filling a gap that makes >= 64 KiB contiguous at once.
+  // appNotification.length is 16 bits; the merged length must not wrap (data would never be notified).
+  task automatic test_big_gap_fill();
+    bytes_t p, stream_data, seg;
+    bit ok;
+    notif_t n;
+    byte unsigned rdata[$];
+    bit [15:0] sid;
+    bit [31:0] base_seq;
+    int total, first, notified, nnotif, got, off, len;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41040);
+    if (err_count) return;
+    base_seq = peer_seq;
+    first = 1000;
+    total = first + 56 * 1460;                    // 82,760 bytes: the fill makes all of it contiguous
+    stream_data = gen_payload(total, 8'h3C);
+
+    // everything but the first 1000 bytes, in order (one gap)
+    for (int k = 0; k < 56; k++) begin
+      seg = new[1460];
+      for (int i = 0; i < 1460; i++) seg[i] = stream_data[first + k*1460 + i];
+      peer_seq = base_seq + first + k*1460;
+      peer_send_seg(F_ACK, seg);
+      repeat (400) @(posedge ap_clk);
+    end
+    flush_net(20000);
+    tb_check(notif_q.size() == 0, "no notification while the gap is open");
+
+    // fill the gap
+    seg = new[first];
+    for (int i = 0; i < first; i++) seg[i] = stream_data[i];
+    peer_seq = base_seq;
+    peer_send_seg(F_ACK, seg);
+    notified = 0; nnotif = 0;
+    while (notified < total) begin
+      wait_notif(n, 400000, ok);
+      if (!ok) break;
+      if (nnotif == 0) sid = n.sessionID;
+      notified += n.length; nnotif++;
+    end
+    tb_check(notified == total, $sformatf("gap fill notified %0d bytes in %0d notifications, expected %0d",
+                                          notified, nnotif, total));
+    if (notified != total) return;
+    peer_seq = base_seq + total;
+
+    // read everything back (requests of at most 32 KiB) and compare
+    off = 0;
+    while (off < total) begin
+      len = (total - off > 32768) ? 32768 : total - off;
+      app_read(sid, len, rdata);
+      if (rdata.size() != len) begin tb_check(0, $sformatf("read %0d of %0d bytes at %0d", rdata.size(), len, off)); return; end
+      for (int i = 0; i < len; i++)
+        if (rdata[i] != stream_data[off + i]) begin
+          tb_check(0, $sformatf("stream mismatch at byte %0d", off + i));
+          return;
+        end
+      off += len;
+    end
+    tb_info($sformatf("big gap fill: %0d bytes in %0d notifications", total, nnotif));
     repeat (2000) @(posedge ap_clk);
   endtask
 `endif
@@ -5652,11 +5820,11 @@ module tb_toe_top;
       $dumpvars(1, tb_toe_top);
     end
 
-    // reset
+    // reset; the TOE then clears its tables (NetRV patch 0004, the 32K-entry port tables last)
     ap_rst_n = 0;
     repeat (100) @(posedge ap_clk);
     ap_rst_n = 1;
-    repeat (100) @(posedge ap_clk);
+    repeat (TOE_CLEAR_CYCLES) @(posedge ap_clk);
 
     $display("=====================================================");
     $display("  TOE RTL TB - running test: %s (interface %0d, %0d.%0d.%0d.%0d)", testname, tb_ifid,
@@ -5677,11 +5845,14 @@ module tb_toe_top;
       "pure_fin_close" : test_pure_fin_close();
       "mss_option"     : test_mss_option();
       "tx_segmentation": test_tx_segmentation();
+      "tx_seg_wr_latency": begin txwr_lat = 3000; test_tx_segmentation(); end
       "fast_recovery"  : test_fast_recovery();
       "sack_selective_rtx": test_sack_selective_rtx();
       "half_close"     : test_half_close();
+      "soft_reset"     : test_soft_reset();
 `ifdef NO_RX_BYPASS
       "rx_ooo_overlap" : test_rx_ooo_overlap();
+      "big_gap_fill"   : test_big_gap_fill();
       "multi_gap_sack" : test_multi_gap_sack();
       "seq_window_check": test_seq_window_check();
       "sack_rx_gen"    : test_sack_rx_gen();

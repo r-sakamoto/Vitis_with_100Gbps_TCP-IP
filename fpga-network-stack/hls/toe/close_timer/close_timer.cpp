@@ -46,6 +46,7 @@ void close_timer(	stream<ap_uint<16> >&		rxEng2timer_setCloseTimer,
 #pragma HLS aggregate  variable=closeTimer2stateTable_releaseState compact=bit
 
 	static close_timer_entry closeTimerTable[MAX_SESSIONS];
+	#pragma HLS reset variable=closeTimerTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=closeTimerTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate  variable=closeTimerTable compact=bit
 	#pragma HLS DEPENDENCE variable=closeTimerTable inter false
@@ -55,6 +56,7 @@ void close_timer(	stream<ap_uint<16> >&		rxEng2timer_setCloseTimer,
 	static ap_uint<16>	ct_prevSessionID = 0;
 	static bool			ct_waitForWrite = false;
 	static bool			ct_cancel = false;
+	TOE_CLEAR_AFTER_RESET(ct, MAX_SESSIONS, closeTimerTable[clrIdx] = close_timer_entry();)
 	//ap_uint<16> sessionID;
 
 	if (ct_waitForWrite)

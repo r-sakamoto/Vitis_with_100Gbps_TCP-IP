@@ -5,6 +5,24 @@
 #include "../axi_utils.hpp"
 #include "../packet.hpp"
 
+/* NetRV patch 0004: forget every session after a reset.
+ * The network soft reset drives ap_rst, but the per-session tables are BRAM and keep their content
+ * (only the session-ID allocator started again, so a new connection was matched with a stale
+ * session). After a reset a table owner clears one entry per call and handles nothing else until it
+ * is done; its inputs wait in their FIFOs. The index and the done flag are reset together with all
+ * other static state (config_rtl -reset state, make.tcl.in). */
+#define TOE_CLEAR_AFTER_RESET(name, n, body)               \
+	static ap_uint<16> name##_clrIdx = 0;                  \
+	static bool        name##_clrDone = false;             \
+	if (!name##_clrDone)                                   \
+	{                                                      \
+		const ap_uint<16> clrIdx = name##_clrIdx;          \
+		body                                               \
+		name##_clrDone = (name##_clrIdx == (n) - 1);       \
+		name##_clrIdx++;                                   \
+		return;                                            \
+	}
+
 #ifndef __SYNTHESIS__
 static const ap_uint<32> TIME_64us		= 1;
 static const ap_uint<32> TIME_128us		= 1;
@@ -330,11 +348,14 @@ struct rxSarAppd
 	ap_uint<16> sessionID;
 	ap_uint<WINDOW_BITS> appd;
 	ap_uint<1>	write;
+	// read reply only: the free receive window (appd - recvd - 1) is below
+	// half the buffer, a window update is worth an extra ACK
+	ap_uint<1>	winLow;
 	rxSarAppd() {}
 	rxSarAppd(ap_uint<16> id)
-				:sessionID(id), appd(0), write(0) {}
+				:sessionID(id), appd(0), write(0), winLow(0) {}
 	rxSarAppd(ap_uint<16> id, ap_uint<WINDOW_BITS> appd)
-				:sessionID(id), appd(appd), write(1) {}
+				:sessionID(id), appd(appd), write(1), winLow(0) {}
 };
 
 
@@ -646,16 +667,20 @@ struct event
 	ap_uint<WINDOW_BITS> address;
 	ap_uint<16> length;
 	ap_uint<3>	rt_count;
+	// NetRV patch 0003: sequence number of the app write (TX events from
+	// tx_app_stream_if only, else 0). tx_engine waits for the TX buffer write
+	// of this number to complete before reading the write back from memory.
+	ap_uint<16>	wrSeq;
 	event() {}
 	//event(const event&) {}
 	event(eventType type, ap_uint<16> id)
-			:type(type), sessionID(id), address(0), length(0), rt_count(0) {}
+			:type(type), sessionID(id), address(0), length(0), rt_count(0), wrSeq(0) {}
 	event(eventType type, ap_uint<16> id, ap_uint<3> rt_count)
-			:type(type), sessionID(id), address(0), length(0), rt_count(rt_count) {}
+			:type(type), sessionID(id), address(0), length(0), rt_count(rt_count), wrSeq(0) {}
 	event(eventType type, ap_uint<16> id, ap_uint<WINDOW_BITS> addr, ap_uint<16> len)
-			:type(type), sessionID(id), address(addr), length(len), rt_count(0) {}
+			:type(type), sessionID(id), address(addr), length(len), rt_count(0), wrSeq(0) {}
 	event(eventType type, ap_uint<16> id, ap_uint<WINDOW_BITS> addr, ap_uint<16> len, ap_uint<3> rt_count)
-			:type(type), sessionID(id), address(addr), length(len), rt_count(rt_count) {}
+			:type(type), sessionID(id), address(addr), length(len), rt_count(rt_count), wrSeq(0) {}
 };
 
 struct extendedEvent : public event
@@ -663,16 +688,16 @@ struct extendedEvent : public event
 	fourTuple	tuple;
 	extendedEvent() {}
 	extendedEvent(const event& ev)
-			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count) {}
+			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count) { wrSeq = ev.wrSeq; }
 	extendedEvent(const event& ev, fourTuple tuple)
-			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count), tuple(tuple) {}
+			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count), tuple(tuple) { wrSeq = ev.wrSeq; }
 };
 
 struct rstEvent : public event
 {
 	rstEvent() {}
 	rstEvent(const event& ev)
-		:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count) {}
+		:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count) { wrSeq = ev.wrSeq; }
 	rstEvent(ap_uint<32> seq)
 			//:event(RST, 0, false), seq(seq) {}
 			:event(RST, 0, seq(31, 16), seq(15, 0), 0) {}

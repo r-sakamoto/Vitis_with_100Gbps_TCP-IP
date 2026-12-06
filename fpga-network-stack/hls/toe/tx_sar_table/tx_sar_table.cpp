@@ -52,12 +52,14 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 #pragma HLS PIPELINE II=1
 
 	static txSarEntry tx_table[MAX_SESSIONS];
+	#pragma HLS reset variable=tx_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	// free-running clock for the idle-restart check (units of 1024 cycles)
 	static ap_uint<48> tst_clock = 0;
 	tst_clock++;
 	ap_uint<32> nowUnits = tst_clock(41, CWND_IDLE_UNIT_SHIFT);
 	#pragma HLS DEPENDENCE variable=tx_table inter false
 	#pragma HLS bind_storage variable=tx_table type=RAM_T2P impl=BRAM
+	TOE_CLEAR_AFTER_RESET(txs, MAX_SESSIONS, tx_table[clrIdx] = txSarEntry();)
 
 	// TX Engine
 	if (!txEng2txSar_upd_req.empty())
@@ -111,7 +113,15 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 				tx_table[tst_txEngUpdate.sessionID].ca_acc = 0;
 				// a timeout ends the fast recovery and any pending D-SACK undo
 				tx_table[tst_txEngUpdate.sessionID].undoValid = false;
-				tx_table[tst_txEngUpdate.sessionID].fastRetransmitted = false;
+				// The timeout retransmits only the first unacked segment. Enter
+				// NewReno loss recovery up to snd_nxt (RFC 6582 / RFC 5681 go-back
+				// after RTO): every partial ACK then triggers the next retransmit
+				// burst from the new snd_una (rx engine partialRt, rtHigh =
+				// snd_una). Without it the remaining holes were resent one
+				// segment per RTO, as snd_nxt was already past them.
+				tx_table[tst_txEngUpdate.sessionID].fastRetransmitted = true;
+				tx_table[tst_txEngUpdate.sessionID].recoverSeq = tx_table[tst_txEngUpdate.sessionID].not_ackd;
+				tx_table[tst_txEngUpdate.sessionID].rtHigh = tx_table[tst_txEngUpdate.sessionID].ackd;
 				tx_table[tst_txEngUpdate.sessionID].count = 0;
 			}
 		}

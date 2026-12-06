@@ -99,6 +99,7 @@ void tx_engine(	stream<extendedEvent>&			eventEng2txEng_event,
 				stream<net_axis<WIDTH> >&			txBufferReadData,
 #if (TCP_NODELAY)
 				stream<net_axis<WIDTH> >&			txApp2txEng_data_stream,
+				stream<ap_uint<16> >&			txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 				stream<fourTuple>&				sLookup2txEng_rev_rsp,
 				stream<ap_uint<17> >&			txEng2rxSar_upd_req,

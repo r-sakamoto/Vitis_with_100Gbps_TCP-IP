@@ -650,6 +650,10 @@ public:
 		return header(3, 0);
 	}
 	// ECN codepoint (RFC 3168): the two low-order bits of the TOS byte
+	void setDontFragment()
+	{
+		header[54] = 1; // flags (byte 6, bits 7:5 = reserved, DF, MF)
+	}
 	void setECN(const ap_uint<2> ecn)
 	{
 		header(9, 8) = ecn;

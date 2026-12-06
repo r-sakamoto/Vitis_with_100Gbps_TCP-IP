@@ -50,37 +50,39 @@ void listening_port_table(	stream<listenRequest>&	rxApp2portTable_listen_req,
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
 
-	// one table for all interfaces, indexed by {interface ID, port}: a port
-	// is open on each interface on its own
-	static bool listeningPortTable[32768*NUM_INTERFACES];
+	// one table for each interface (a port is open on each interface on its
+	// own); separate memories, so that all of them are cleared together
+	static bool listeningPortTable[NUM_INTERFACES][32768];
+	#pragma HLS ARRAY_PARTITION variable=listeningPortTable complete dim=1
+	#pragma HLS reset variable=listeningPortTable off // cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=listeningPortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=listeningPortTable inter false
+	TOE_CLEAR_AFTER_RESET(lpt, 32768, for (int i = 0; i < NUM_INTERFACES; i++) { listeningPortTable[i][clrIdx(14, 0)] = false; })
 
 	listenRequest listenReq;
 	ap_uint<16> currPort;
-	ap_uint<15+IF_ID_BITS> currEntry;
+	ap_uint<15+IF_ID_BITS> checkEntry;
 
 	if (!rxApp2portTable_listen_req.empty()) //check range, TODO make sure currPort is not equal in 2 consecutive cycles
 	{
 		rxApp2portTable_listen_req.read(listenReq);
 		currPort = listenReq.port;
-		currEntry = (listenReq.ifId, currPort(14, 0));
 		if (currPort[15])
 		{
 			//bit 15 set = stop listening on port(14,0). Listen ports live in
 			//0..32767, so this was previously an always-rejected request and
 			//the encoding is backward compatible on the same AXIS interface.
-			listeningPortTable[currEntry] = false;
+			listeningPortTable[listenReq.ifId][currPort(14, 0)] = false;
 			portTable2rxApp_listen_rsp.write(true);
 		}
 		//return true when the port is already open
-		else if (listeningPortTable[currEntry])
+		else if (listeningPortTable[listenReq.ifId][currPort(14, 0)])
 		{
 			portTable2rxApp_listen_rsp.write(true);
 		}
 		else
 		{
-			listeningPortTable[currEntry] = true;
+			listeningPortTable[listenReq.ifId][currPort(14, 0)] = true;
 			portTable2rxApp_listen_rsp.write(true);
 		}
 	}
@@ -88,7 +90,8 @@ void listening_port_table(	stream<listenRequest>&	rxApp2portTable_listen_req,
 	{
 		//pt_portCheckListening_req_fifo.read(checkPort15);
 		//pt_portCheckListening_rsp_fifo.write(listeningPortTable[checkPort15]);
-		pt_portCheckListening_rsp_fifo.write(listeningPortTable[pt_portCheckListening_req_fifo.read()]);
+		pt_portCheckListening_req_fifo.read(checkEntry);
+		pt_portCheckListening_rsp_fifo.write(listeningPortTable[checkEntry(14+IF_ID_BITS, 15)][checkEntry(14, 0)]);
 	}
 }
 /** @ingroup port_table
@@ -112,6 +115,7 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 #pragma HLS INLINE off
 
 	static bool freePortTable[32768];
+	#pragma HLS reset variable=freePortTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=freePortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=freePortTable inter false
 
@@ -121,6 +125,7 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 	//#pragma HLS STREAM variable=pt_freePortsFifo depth=8
 
 	static ap_uint<15>	pt_cursor = 0;
+	TOE_CLEAR_AFTER_RESET(fpt, 32768, freePortTable[clrIdx(14, 0)] = false;)
 
 	ap_uint<16>			currPort;
 	ap_uint<16>			freePort;

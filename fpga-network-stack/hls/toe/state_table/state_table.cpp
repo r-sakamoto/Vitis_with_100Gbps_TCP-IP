@@ -59,6 +59,7 @@ void state_table(	stream<stateQuery>&			rxEng2stateTable_upd_req,
 #pragma HLS PIPELINE II=1
 
 	static sessionState state_table[MAX_SESSIONS];
+	#pragma HLS reset variable=state_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=state_table type=RAM_2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=state_table inter false
 
@@ -84,6 +85,7 @@ void state_table(	stream<stateQuery>&			rxEng2stateTable_upd_req,
 	static sessionState stt_rxOldState = CLOSED;
 	static ap_uint<16> stt_lastWrID = 0xFFFF;
 	static sessionState stt_lastWrState = CLOSED;
+	TOE_CLEAR_AFTER_RESET(stt, MAX_SESSIONS, state_table[clrIdx] = CLOSED;)
 	bool wrDone = false;
 	ap_uint<16> wrID = 0;
 	sessionState wrOld = CLOSED;

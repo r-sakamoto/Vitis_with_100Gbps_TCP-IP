@@ -58,11 +58,13 @@ void probe_timer(	stream<ap_uint<16> >&		rxEng2timer_clearProbeTimer,
 #pragma HLS PIPELINE II=1
 
 	static probe_timer_entry probeTimerTable[MAX_SESSIONS];
+	#pragma HLS reset variable=probeTimerTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=probeTimerTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate  variable=probeTimerTable compact=bit
 	#pragma HLS DEPENDENCE variable=probeTimerTable inter false
 
 	static ap_uint<16> pt_position = 0;
+	TOE_CLEAR_AFTER_RESET(prt, MAX_SESSIONS, probeTimerTable[clrIdx] = probe_timer_entry();)
 
 	probe_timer_entry currEntry;
 	ap_uint<16> currID;

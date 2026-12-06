@@ -39,6 +39,7 @@ void ack_delay(	stream<extendedEvent>&	input,
 #pragma HLS PIPELINE II=1
 
 	static ap_uint<12> ack_table[MAX_SESSIONS]; //TODO why is it 12
+	#pragma HLS reset variable=ack_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=ack_table type=RAM_2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=ack_table inter false
 	static ap_uint<16>	ad_pointer = 0;
@@ -46,6 +47,7 @@ void ack_delay(	stream<extendedEvent>&	input,
 	// the timer scan so a pending delayed ACK cannot be postponed forever by
 	// a continuous event stream (the scan used to run only on idle cycles)
 	static ap_uint<2>	ad_busyCount = 0;
+	TOE_CLEAR_AFTER_RESET(ad, MAX_SESSIONS, ack_table[clrIdx] = 0;)
 	//static ap_uint<4>	ad_readCounter = 0;
 	extendedEvent ev;
 

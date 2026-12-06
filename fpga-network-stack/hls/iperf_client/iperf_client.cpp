@@ -31,6 +31,19 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <iostream>
 
 //Buffers responses coming from the TCP stack
+// Forwards tx metadata requests to the TOE. The client writes its requests into a deep internal FIFO
+// so that it never blocks on the TOE metadata interface: the TOE only accepts a few requests before it
+// needs the data of the first one, and with many connections a blocking write in client() deadlocks.
+void meta_forwarder(hls::stream<appTxMeta>& metaIn, hls::stream<appTxMeta>& metaOut)
+{
+#pragma HLS PIPELINE II=1
+#pragma HLS INLINE off
+	if (!metaIn.empty())
+	{
+		metaOut.write(metaIn.read());
+	}
+}
+
 void status_handler(hls::stream<appTxRsp>&				txStatus,
 							hls::stream<internalAppTxRsp>&	txStatusBuffer)
 {
@@ -373,7 +386,9 @@ void server(	hls::stream<ap_uint<16> >&		listenPort,
 		break;
 	}
 	
-	if (!notifications.empty())
+	// only take a notification when its read request can be issued: a blocking write here would stop the
+	// consumption of rx data below and deadlock against the TOE (several sessions in flight)
+	if (!notifications.empty() && !readRequest.full())
 	{
 		appNotification notification = notifications.read();
 
@@ -517,6 +532,25 @@ void iperf_client(	hls::stream<ap_uint<16> >& listenPort,
 	#pragma HLS INTERFACE ap_none register port=regIpAddress7
 	#pragma HLS INTERFACE ap_none register port=regIpAddress8
 	#pragma HLS INTERFACE ap_none register port=regIpAddress9
+	// scalar inputs are quasi-static: without 'stable' Vitis HLS distributes them through an entry_proc and
+	// runs all dataflow processes in lock-step (a blocked process then stalls the timer and the server)
+	#pragma HLS stable variable=runExperiment
+	#pragma HLS stable variable=dualModeEn
+	#pragma HLS stable variable=useConn
+	#pragma HLS stable variable=pkgWordCount
+	#pragma HLS stable variable=packetGap
+	#pragma HLS stable variable=timeInSeconds
+	#pragma HLS stable variable=timeInCycles
+	#pragma HLS stable variable=regIpAddress0
+	#pragma HLS stable variable=regIpAddress1
+	#pragma HLS stable variable=regIpAddress2
+	#pragma HLS stable variable=regIpAddress3
+	#pragma HLS stable variable=regIpAddress4
+	#pragma HLS stable variable=regIpAddress5
+	#pragma HLS stable variable=regIpAddress6
+	#pragma HLS stable variable=regIpAddress7
+	#pragma HLS stable variable=regIpAddress8
+	#pragma HLS stable variable=regIpAddress9
 
 	static hls::stream<bool>		startSignalFifo("startSignalFifo");
 	static hls::stream<bool>		stopSignalFifo("stopSignalFifo");
@@ -526,16 +560,19 @@ void iperf_client(	hls::stream<ap_uint<16> >& listenPort,
 	//This is required to buffer up to 1024 reponses => supporting up to 1024 connections
 	static hls::stream<internalAppTxRsp>	txStatusBuffer("txStatusBuffer");
 	#pragma HLS STREAM variable=txStatusBuffer depth=1024
+	static hls::stream<appTxMeta>	txMetaFifo("txMetaFifo");
+	#pragma HLS STREAM variable=txMetaFifo depth=64
 
 	/*
 	 * Client
 	 */
 	status_handler(txStatus, txStatusBuffer);
+	meta_forwarder(txMetaFifo, txMetaData);
 
 	client<DATA_WIDTH>(	openConnection,
 			openConStatus,
 			closeConnection,
-			txMetaData,
+			txMetaFifo,
 			txData,
 			txStatusBuffer,
 			startSignalFifo,
