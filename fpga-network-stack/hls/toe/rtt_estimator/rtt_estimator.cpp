@@ -14,10 +14,12 @@ void rtt_estimator(	stream<rttEvent>&		txEng2rtt_event,
 #pragma HLS aggregate variable=rtt2timer_rtoUpdate compact=bit
 
 	static rttSampleEntry sampleTable[MAX_SESSIONS];
+	#pragma HLS reset variable=sampleTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=sampleTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate variable=sampleTable compact=bit
 	#pragma HLS DEPENDENCE variable=sampleTable inter false
 	static rttStatsEntry statsTable[MAX_SESSIONS];
+	#pragma HLS reset variable=statsTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=statsTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate variable=statsTable compact=bit
 	#pragma HLS DEPENDENCE variable=statsTable inter false
@@ -25,6 +27,7 @@ void rtt_estimator(	stream<rttEvent>&		txEng2rtt_event,
 	// time base: one tick per MAX_SESSIONS cycles (retransmit-timer units)
 	static ap_uint<32> rttNow = 0;
 	static ap_uint<16> rttSubTick = 0;
+	TOE_CLEAR_AFTER_RESET(rtt, MAX_SESSIONS, sampleTable[clrIdx] = rttSampleEntry(); statsTable[clrIdx] = rttStatsEntry();)
 
 	if (rttSubTick == MAX_SESSIONS-1)
 	{

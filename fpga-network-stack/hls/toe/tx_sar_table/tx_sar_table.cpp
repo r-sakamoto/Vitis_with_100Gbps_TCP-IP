@@ -52,12 +52,14 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 #pragma HLS PIPELINE II=1
 
 	static txSarEntry tx_table[MAX_SESSIONS];
+	#pragma HLS reset variable=tx_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	// free-running clock for the idle-restart check (units of 1024 cycles)
 	static ap_uint<48> tst_clock = 0;
 	tst_clock++;
 	ap_uint<32> nowUnits = tst_clock(41, CWND_IDLE_UNIT_SHIFT);
 	#pragma HLS DEPENDENCE variable=tx_table inter false
 	#pragma HLS bind_storage variable=tx_table type=RAM_T2P impl=BRAM
+	TOE_CLEAR_AFTER_RESET(txs, MAX_SESSIONS, tx_table[clrIdx] = txSarEntry();)
 
 	// TX Engine
 	if (!txEng2txSar_upd_req.empty())

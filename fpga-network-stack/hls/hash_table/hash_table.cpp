@@ -210,6 +210,28 @@ void hash_table(hls::stream<htLookupReq<K> >&      s_axis_lup_req,
    #pragma HLS ARRAY_PARTITION variable=tabulation_table complete dim=1
    #pragma HLS bind_storage variable=cuckooTables type=RAM_2P impl=BRAM
    #pragma HLS ARRAY_PARTITION variable=cuckooTables complete dim=1
+   #pragma HLS reset variable=cuckooTables off // NetRV patch 0004: cleared below, not by HLS
+
+   // NetRV patch 0004: forget every entry after a reset (the network soft reset; BRAM keeps its
+   // content). One index of every table per call, nothing else until done; the index and the
+   // flag are reset by config_rtl -reset state (make.tcl.in).
+   static ap_uint<TABLE_ADDRESS_BITS> ht_clrIdx = 0;
+   static bool ht_clrDone = false;
+   if (!ht_clrDone)
+   {
+      for (int i = 0; i < NUM_TABLES; i++)
+      {
+         #pragma HLS UNROLL
+         htEntry<K,V> empty;
+         empty.key = 0;
+         empty.value = 0;
+         empty.valid = false;
+         cuckooTables[i][ht_clrIdx] = empty;
+      }
+      ht_clrDone = (ht_clrIdx == TABLE_SIZE - 1);
+      ht_clrIdx++;
+      return;
+   }
 
    if (!s_axis_lup_req.empty())
    {

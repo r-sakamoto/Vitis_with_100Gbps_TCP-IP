@@ -145,6 +145,8 @@ void tx_app_table(	stream<txSarAckPush>&		txSar2txApp_ack_push,
 #pragma HLS PIPELINE II=1
 
 	static txAppTableEntry app_table[MAX_SESSIONS];
+	#pragma HLS reset variable=app_table off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
+	TOE_CLEAR_AFTER_RESET(tat, MAX_SESSIONS, app_table[clrIdx] = txAppTableEntry();)
 
 
 	txSarAckPush	ackPush;

@@ -15,11 +15,13 @@ void keepalive_timer(	stream<ap_uint<16> >&		rxEng2timer_resetKeepalive,
 #pragma HLS aggregate variable=keepalive2rxApp_notification compact=bit
 
 	static keepaliveTimerEntry keepaliveTimerTable[MAX_SESSIONS];
+	#pragma HLS reset variable=keepaliveTimerTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=keepaliveTimerTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate variable=keepaliveTimerTable compact=bit
 	#pragma HLS DEPENDENCE variable=keepaliveTimerTable inter false
 
 	static ap_uint<16> ka_position = 0;
+	TOE_CLEAR_AFTER_RESET(ka, MAX_SESSIONS, keepaliveTimerTable[clrIdx] = keepaliveTimerEntry();)
 
 	keepaliveTimerEntry currEntry;
 	ap_uint<16> currID;

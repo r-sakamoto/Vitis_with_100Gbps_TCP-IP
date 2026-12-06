@@ -4,6 +4,24 @@
 #include "../axi_utils.hpp"
 #include "../packet.hpp"
 
+/* NetRV patch 0004: forget every session after a reset.
+ * The network soft reset drives ap_rst, but the per-session tables are BRAM and keep their content
+ * (only the session-ID allocator started again, so a new connection was matched with a stale
+ * session). After a reset a table owner clears one entry per call and handles nothing else until it
+ * is done; its inputs wait in their FIFOs. The index and the done flag are reset together with all
+ * other static state (config_rtl -reset state, make.tcl.in). */
+#define TOE_CLEAR_AFTER_RESET(name, n, body)               \
+	static ap_uint<16> name##_clrIdx = 0;                  \
+	static bool        name##_clrDone = false;             \
+	if (!name##_clrDone)                                   \
+	{                                                      \
+		const ap_uint<16> clrIdx = name##_clrIdx;          \
+		body                                               \
+		name##_clrDone = (name##_clrIdx == (n) - 1);       \
+		name##_clrIdx++;                                   \
+		return;                                            \
+	}
+
 #ifndef __SYNTHESIS__
 static const ap_uint<32> TIME_64us		= 1;
 static const ap_uint<32> TIME_128us		= 1;

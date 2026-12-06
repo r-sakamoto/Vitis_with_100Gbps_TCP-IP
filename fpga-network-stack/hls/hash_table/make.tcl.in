@@ -6,6 +6,8 @@ set_part ${FPGA_PART}
 create_clock -period ${CLOCK_PERIOD} -name default
 
 set_top ${PROJECT_NAME}_top
+# NetRV patch 0004: reset all static state, so that the network soft reset starts the stack afresh
+config_rtl -reset state
 
 add_files ${CMAKE_CURRENT_SOURCE_DIR}/hash_table.cpp -cflags "-std=c++11 -I${CMAKE_CURRENT_BINARY_DIR}"
 

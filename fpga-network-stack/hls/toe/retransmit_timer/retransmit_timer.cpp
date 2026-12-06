@@ -64,6 +64,7 @@ void retransmit_timer(	stream<rxRetransmitTimerUpdate>&	rxEng2timer_clearRetrans
 #pragma HLS aggregate  variable=rtTimer2rxApp_notification compact=bit
 
 	static retransmitTimerEntry retransmitTimerTable[MAX_SESSIONS];
+	#pragma HLS reset variable=retransmitTimerTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=retransmitTimerTable type=RAM_T2P impl=BRAM
 	#pragma HLS aggregate  variable=retransmitTimerTable compact=bit
 	#pragma HLS DEPENDENCE variable=retransmitTimerTable inter false
@@ -72,6 +73,7 @@ void retransmit_timer(	stream<rxRetransmitTimerUpdate>&	rxEng2timer_clearRetrans
 	static bool							rt_waitForWrite = false;
 	static ap_uint<16>					rt_prevPosition = 0;
 	static rxRetransmitTimerUpdate	rt_update;
+	TOE_CLEAR_AFTER_RESET(rt, MAX_SESSIONS, retransmitTimerTable[clrIdx] = retransmitTimerEntry();)
 
 	retransmitTimerEntry	currEntry;
 	ap_uint<1> operationSwitch = 0;

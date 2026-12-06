@@ -51,8 +51,10 @@ void listening_port_table(	stream<ap_uint<16> >&	rxApp2portTable_listen_req,
 #pragma HLS INLINE off
 
 	static bool listeningPortTable[32768];
+	#pragma HLS reset variable=listeningPortTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=listeningPortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=listeningPortTable inter false
+	TOE_CLEAR_AFTER_RESET(lpt, 32768, listeningPortTable[clrIdx(14, 0)] = false;)
 
 	ap_uint<16> currPort;
 
@@ -106,6 +108,7 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 #pragma HLS INLINE off
 
 	static bool freePortTable[32768];
+	#pragma HLS reset variable=freePortTable off // NetRV patch 0004: cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=freePortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=freePortTable inter false
 
@@ -115,6 +118,7 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 	//#pragma HLS STREAM variable=pt_freePortsFifo depth=8
 
 	static ap_uint<15>	pt_cursor = 0;
+	TOE_CLEAR_AFTER_RESET(fpt, 32768, freePortTable[clrIdx(14, 0)] = false;)
 
 	ap_uint<16>			currPort;
 	ap_uint<16>			freePort;
