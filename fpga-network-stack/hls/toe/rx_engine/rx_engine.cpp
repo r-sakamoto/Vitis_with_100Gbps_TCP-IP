@@ -1124,7 +1124,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 						stream<bool>&						stateTable2rxEng_synBacklogFull,
 #if !(RX_DDR_BYPASS)
 						stream<mmCmd>&							rxBufferWriteCmd,
-						stream<appNotification>&				rxEng2rxApp_notification)
+						stream<rxFsmNotification>&				rxEng2rxApp_notification)
 #else
 						stream<appNotification>&				rxEng2rxApp_notification,
 						ap_uint<16>						rxbuffer_data_count,
@@ -1516,7 +1516,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 // 							rxBufferWriteCmd.write(mmCmd(pkgAddr, fsm_meta.meta.length));
 // #endif
 // 							// Only notify about  new data available
-// 							rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, fsm_meta.meta.length, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
+// 							rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, fsm_meta.meta.length, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
 // 							dropDataFifoOut.write(false);
 // 						}
 // 						else
@@ -1670,7 +1670,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 							//notify the app about newly contiguous bytes; a zero-length
 							//notification just matches the mem write status in the
 							//notification delayer
-							rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, notifyLen, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
+							rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, notifyLen, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
 							dropDataFifoOut.write(false);
 						}
 						// ### drop the packet in all other cases
@@ -1740,7 +1740,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 							pkgAddr(WINDOW_BITS-1, 0) = fsm_meta.meta.seqNumb(WINDOW_BITS-1, 0);
 							// Only notify about new data available
 							ap_uint<16> trim = overlapHead ? oldHead(15, 0) : (ap_uint<16>)0;
-							rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, fsm_meta.meta.length - trim, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
+							rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, fsm_meta.meta.length - trim, fsm_meta.srcIpAddress, fsm_meta.dstIpPort));
 							dropDataFifoOut.write((ap_uint<17>)trim << 1);
 						}
 						else
@@ -2095,13 +2095,13 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 						rxBufferWriteCmd.write(mmCmd(pkgAddr, fsm_meta.meta.length));
 #endif
 						// Tell Application new data is available and connection got closed
-						rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, fsm_meta.meta.length, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true));
+						rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, fsm_meta.meta.length, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true));
 						dropDataFifoOut.write(false);
 					}
 					else if (tcpState == ESTABLISHED)
 					{
 						// Tell Application connection got closed
-						rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true)); //CLOSE
+						rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true)); //CLOSE
 					}
 
 					// Update state
@@ -2176,7 +2176,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 							//tell application, RST occurred, abort
 							if (tcpState != SYN_RECEIVED)
 							{
-								rxEng2rxApp_notification.write(appNotification(fsm_meta.sessionID, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true)); //RESET
+								rxEng2rxApp_notification.write(rxFsmNotification(fsm_meta.sessionID, fsm_meta.srcIpAddress, fsm_meta.dstIpPort, true)); //RESET
 							}
 							else if (fsm_meta.dstIpPort[15] == 1)
 							{
@@ -2382,28 +2382,46 @@ void rxPackageDropper(stream<net_axis<WIDTH> >&		dataIn,
  *  @param[out]		notificationOut, outgoing notifications
  *  @TODO Handle unsuccessful write to memory
  */
-void rxAppNotificationDelayer(	stream<mmStatus>&				rxWriteStatusIn, stream<appNotification>&		internalNotificationFifoIn,
+void rxAppNotificationDelayer(	stream<mmStatus>&				rxWriteStatusIn, stream<appNotificationW>&		internalNotificationFifoIn,
 								stream<appNotification>&		notificationOut, stream<ap_uint<1> > &doubleAccess) {
 #pragma HLS INLINE off
 #pragma HLS pipeline II=1
 
-	static stream<appNotification> rand_notificationBuffer("rand_notificationBuffer");
+	static stream<appNotificationW> rand_notificationBuffer("rand_notificationBuffer");
 	#pragma HLS STREAM variable=rand_notificationBuffer depth=32 //depends on memory delay
 	#pragma HLS aggregate  variable=rand_notificationBuffer compact=bit
 
 	static ap_uint<1>		rxAppNotificationDoubleAccessFlag = false;
 	static ap_uint<5>		rand_fifoCount = 0;
 	static mmStatus			rxAppNotificationStatus1, rxAppNotificationStatus2;
-	static appNotification	rxAppNotification;
+	static appNotificationW	rxAppNotification;
+	// NetRV patch: a notification longer than 0xFFFF bytes goes out in pieces of SPLIT bytes (closed on the last)
+	const unsigned SPLIT = 0x8000;
+	static bool				splitActive = false;
+	static appNotificationW	splitNotif;
 
-	if (rxAppNotificationDoubleAccessFlag == true) {
+	if (splitActive) {
+		if (splitNotif.length > 0xFFFF) {
+			notificationOut.write(appNotification(splitNotif.sessionID, SPLIT, splitNotif.ipAddress, splitNotif.dstPort, false));
+			splitNotif.length -= SPLIT;
+		} else {
+			notificationOut.write(appNotification(splitNotif.sessionID, splitNotif.length(15, 0), splitNotif.ipAddress, splitNotif.dstPort, splitNotif.closed));
+			splitActive = false;
+		}
+	}
+	else if (rxAppNotificationDoubleAccessFlag == true) {
 		if(!rxWriteStatusIn.empty()) {
 			rxWriteStatusIn.read(rxAppNotificationStatus2);
 			rand_fifoCount--;
 			if (rxAppNotificationStatus1.okay && rxAppNotificationStatus2.okay)
 				if (rxAppNotification.length != 0)
 				{
-					notificationOut.write(rxAppNotification);
+					if (rxAppNotification.length > 0xFFFF) {
+						splitNotif = rxAppNotification;
+						splitActive = true;
+					} else {
+						notificationOut.write(appNotification(rxAppNotification.sessionID, rxAppNotification.length(15, 0), rxAppNotification.ipAddress, rxAppNotification.dstPort, rxAppNotification.closed));
+					}
 				}
 			rxAppNotificationDoubleAccessFlag = false;
 		}
@@ -2418,23 +2436,22 @@ void rxAppNotificationDelayer(	stream<mmStatus>&				rxWriteStatusIn, stream<appN
 				if (rxAppNotificationStatus1.okay)
 					if (rxAppNotification.length!=0)
 					{
-						notificationOut.write(rxAppNotification);				// Output the notification
+						if (rxAppNotification.length > 0xFFFF) {
+							splitNotif = rxAppNotification;
+							splitActive = true;
+						} else {
+							notificationOut.write(appNotification(rxAppNotification.sessionID, rxAppNotification.length(15, 0), rxAppNotification.ipAddress, rxAppNotification.dstPort, rxAppNotification.closed));
+						}
 					}
 			}
 			//TODO else, we are screwed since the ACK is already sent
 		}
 		else if (!internalNotificationFifoIn.empty() && (rand_fifoCount < 31)) {
 			internalNotificationFifoIn.read(rxAppNotification);
-			//if (rxAppNotification.length != 0) {
-			//	rand_notificationBuffer.write(rxAppNotification);
-			//	rand_fifoCount++;
-			//}
-			//else
-			//	notificationOut.write(rxAppNotification);
 
 			if (rxAppNotification.closed & rxAppNotification.length == 0)
 			{
-				notificationOut.write(rxAppNotification);
+				notificationOut.write(appNotification(rxAppNotification.sessionID, 0, rxAppNotification.ipAddress, rxAppNotification.dstPort, true));
 			}
 			else
 			{
@@ -2714,7 +2731,7 @@ void rx_engine(	stream<net_axis<WIDTH> >&					ipRxData,
 	#pragma HLS aggregate  variable=rxEng_metaHandlerDropFifo compact=bit
 	#pragma HLS aggregate  variable=rxEng_fsmDropFifo compact=bit
 
-	static stream<appNotification> rx_internalNotificationFifo("rx_internalNotificationFifo");
+	static stream<appNotificationW> rx_internalNotificationFifo("rx_internalNotificationFifo");
 	#pragma HLS stream variable=rx_internalNotificationFifo depth=8 //This depends on the memory delay
 	#pragma HLS aggregate  variable=rx_internalNotificationFifo compact=bit
 

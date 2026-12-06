@@ -2606,6 +2606,71 @@ module tb_toe_top;
     tb_check(ok && n.length == 100, "rx path alive after overlap handling");
     repeat (2000) @(posedge ap_clk);
   endtask
+
+  // NetRV patch regression: filling a gap that makes >= 64 KiB contiguous at once.
+  // appNotification.length is 16 bits; the merged length must not wrap (data would never be notified).
+  task automatic test_big_gap_fill();
+    bytes_t p, stream_data, seg;
+    bit ok;
+    notif_t n;
+    byte unsigned rdata[$];
+    bit [15:0] sid;
+    bit [31:0] base_seq;
+    int total, first, notified, nnotif, got, off, len;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41040);
+    if (err_count) return;
+    base_seq = peer_seq;
+    first = 1000;
+    total = first + 56 * 1460;                    // 82,760 bytes: the fill makes all of it contiguous
+    stream_data = gen_payload(total, 8'h3C);
+
+    // everything but the first 1000 bytes, in order (one gap)
+    for (int k = 0; k < 56; k++) begin
+      seg = new[1460];
+      for (int i = 0; i < 1460; i++) seg[i] = stream_data[first + k*1460 + i];
+      peer_seq = base_seq + first + k*1460;
+      peer_send_seg(F_ACK, seg);
+      repeat (400) @(posedge ap_clk);
+    end
+    flush_net(20000);
+    tb_check(notif_q.size() == 0, "no notification while the gap is open");
+
+    // fill the gap
+    seg = new[first];
+    for (int i = 0; i < first; i++) seg[i] = stream_data[i];
+    peer_seq = base_seq;
+    peer_send_seg(F_ACK, seg);
+    notified = 0; nnotif = 0;
+    while (notified < total) begin
+      wait_notif(n, 400000, ok);
+      if (!ok) break;
+      if (nnotif == 0) sid = n.sessionID;
+      notified += n.length; nnotif++;
+    end
+    tb_check(notified == total, $sformatf("gap fill notified %0d bytes in %0d notifications, expected %0d",
+                                          notified, nnotif, total));
+    if (notified != total) return;
+    peer_seq = base_seq + total;
+
+    // read everything back (requests of at most 32 KiB) and compare
+    off = 0;
+    while (off < total) begin
+      len = (total - off > 32768) ? 32768 : total - off;
+      app_read(sid, len, rdata);
+      if (rdata.size() != len) begin tb_check(0, $sformatf("read %0d of %0d bytes at %0d", rdata.size(), len, off)); return; end
+      for (int i = 0; i < len; i++)
+        if (rdata[i] != stream_data[off + i]) begin
+          tb_check(0, $sformatf("stream mismatch at byte %0d", off + i));
+          return;
+        end
+      off += len;
+    end
+    tb_info($sformatf("big gap fill: %0d bytes in %0d notifications", total, nnotif));
+    repeat (2000) @(posedge ap_clk);
+  endtask
 `endif
 
   // B5 regression (issues #42/#43): the SYN option parser must survive
@@ -5233,6 +5298,7 @@ module tb_toe_top;
       "half_close"     : test_half_close();
 `ifdef NO_RX_BYPASS
       "rx_ooo_overlap" : test_rx_ooo_overlap();
+      "big_gap_fill"   : test_big_gap_fill();
       "multi_gap_sack" : test_multi_gap_sack();
       "seq_window_check": test_seq_window_check();
       "sack_rx_gen"    : test_sack_rx_gen();
