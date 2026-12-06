@@ -241,7 +241,12 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 					// single segment: payload comes from the DDR-bypass
 					// duplicate stream (original fast path)
 					meta.length = ml_curEvent.length;
-					meta.psh = 1;
+					// PSH only when the segment ends in a new 64KB block of the
+					// sequence space (like the last segment of a 64KB TSO burst).
+					// Each app write is one segment here, so PSH on every one
+					// made the Linux receiver flush GRO per packet: a single
+					// flow was bound by one core at ~4.5 Gbit/s.
+					meta.psh = ((txSar.not_ackd + ml_curEvent.length) >> 16) != (txSar.not_ackd >> 16);
 
 					//this is hack, makes sure that probeTimer is never set.
 					//ProbeTimer is not used, since application checks space before transmitting
@@ -1004,8 +1009,17 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 				{
 					if (txSarReg.finSent)
 					{
-						// all data resent, regenerate the FIN (state 1, SAR loaded)
+						// all data resent, regenerate the FIN (state 1, SAR loaded).
+						// The FIN case reuses snd_nxt-1 only for rt_count != 0; a fast
+						// retransmit (rt_count == 0) would otherwise send the FIN at
+						// snd_nxt (= FIN seq + 1) and advance snd_nxt again, so every
+						// recovery after the FIN shifted the FIN by one and the next
+						// retransmission sent a bogus 1-byte data segment.
 						ml_curEvent.type = FIN;
+						if (ml_curEvent.rt_count == 0)
+						{
+							ml_curEvent.rt_count = 1;
+						}
 						ml_FsmState = 1;
 					}
 					else
@@ -1193,6 +1207,10 @@ void generate_ipv4( //stream<ipv4Meta>&    txEng_ipMetaDataFifoIn,
       header.setProtocol(TCP_PROTOCOL);
       // ECN-capable transport, ECT(0), on new data of an ECN session
       header.setECN(ipMeta[16] ? 2 : 0);
+      // DF: with a constant IP ID (0) Linux GRO aggregates only segments that
+      // carry DF (atomic datagrams); without it every segment was flushed on
+      // its own and a single flow was bound by one receiver core.
+      header.setDontFragment();
       if (IPV4_HEADER_SIZE >= WIDTH)
       {
 		// std::cout << "switched to IP HEADER" << std::endl;

@@ -94,7 +94,16 @@ void rx_app_stream_if(hls::stream<appReadRequest>&		appRxDataReq,
 				// this the peer can only recover from a zero/shrunken window
 				// via its persist timer (github issue #21 stall). The delayed
 				// ACK path coalesces bursts of reads.
-				rxApp2eventEng_setEvent.write(event(ACK, rxSar.sessionID));
+				// Only when the window had shrunk below half the buffer: with
+				// a promptly reading application every read produced an ACK
+				// event, which together with the data ACK event defeated the
+				// delayed ACK (one ACK per segment), and a single-flow sender
+				// became bound by its ACK processing (~4 Gbit/s on a 10G host).
+				// Data ACKs carry the window otherwise.
+				if (rxSar.winLow)
+				{
+					rxApp2eventEng_setEvent.write(event(ACK, rxSar.sessionID));
+				}
 				rasi_fsmState = 0;
 			}
 			break;

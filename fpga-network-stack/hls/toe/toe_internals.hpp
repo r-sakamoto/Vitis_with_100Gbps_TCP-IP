@@ -305,11 +305,14 @@ struct rxSarAppd
 	ap_uint<16> sessionID;
 	ap_uint<WINDOW_BITS> appd;
 	ap_uint<1>	write;
+	// read reply only: the free receive window (appd - recvd - 1) is below
+	// half the buffer, a window update is worth an extra ACK
+	ap_uint<1>	winLow;
 	rxSarAppd() {}
 	rxSarAppd(ap_uint<16> id)
-				:sessionID(id), appd(0), write(0) {}
+				:sessionID(id), appd(0), write(0), winLow(0) {}
 	rxSarAppd(ap_uint<16> id, ap_uint<WINDOW_BITS> appd)
-				:sessionID(id), appd(appd), write(1) {}
+				:sessionID(id), appd(appd), write(1), winLow(0) {}
 };
 
 

@@ -112,7 +112,11 @@ void rx_sar_table(	stream<rxSarRecvd>&			rxEng2rxSar_upd_req,
 		}
 		else
 		{
-			rxSar2rxApp_upd_rsp.write(rxSarAppd(in_appd.sessionID, rx_table[in_appd.sessionID].appd));
+			rxSarEntry appEntry = rx_table[in_appd.sessionID];
+			rxSarAppd appRsp(in_appd.sessionID, appEntry.appd);
+			ap_uint<WINDOW_BITS> appFree = (appEntry.appd - ((ap_uint<WINDOW_BITS>)appEntry.recvd)) - 1;
+			appRsp.winLow = (appFree < (ap_uint<WINDOW_BITS>)(BUFFER_SIZE/2));
+			rxSar2rxApp_upd_rsp.write(appRsp);
 		}
 	}
 	// Read or Write access from the Rx Engine
