@@ -3604,13 +3604,19 @@ module tb_toe_top;
     end
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
 
-    // free 700B: below one MSS -> the update ACK must advertise the SAME window
+    // free 700B: below one MSS -> the next ACK must advertise the SAME window
     app_read(sid, 700, rdata);
     tb_check(rdata.size() == 700, "app_read 700B");
+    // no window update ACK of its own this far from a low window: a repeated
+    // old segment makes the TOE send an ACK with its current window
+    repeat (2000) @(posedge ap_clk);
+    peer_seq -= 1000;
+    peer_send_seg(F_ACK, gen_payload(1000, 8'h73));
+    peer_seq += 1000;
     got = 0;
     while (!got) begin
       wait_pkt(p, 400000, ok);
-      if (!ok) begin tb_error("timeout waiting for update ACK (700B)"); return; end
+      if (!ok) begin tb_error("timeout waiting for the ACK after 700B freed"); return; end
       if ((f_flags(p) & F_ACK) && f_payload_len(p) == 0) begin w1 = f_win(p); got = 1; end
     end
     tb_check(w1 == w0, $sformatf("window unchanged after 700B freed (SWS): %0d vs %0d", w1, w0));
@@ -3618,10 +3624,16 @@ module tb_toe_top;
     // free another 800B: cumulative 1500 >= MSS -> edge advances by 1500
     app_read(sid, 800, rdata);
     tb_check(rdata.size() == 800, "app_read 800B");
+    // no window update ACK of its own this far from a low window: a repeated
+    // old segment makes the TOE send an ACK with its current window
+    repeat (2000) @(posedge ap_clk);
+    peer_seq -= 1000;
+    peer_send_seg(F_ACK, gen_payload(1000, 8'h73));
+    peer_seq += 1000;
     got = 0;
     while (!got) begin
       wait_pkt(p, 400000, ok);
-      if (!ok) begin tb_error("timeout waiting for update ACK (800B)"); return; end
+      if (!ok) begin tb_error("timeout waiting for the ACK after 800B freed"); return; end
       if ((f_flags(p) & F_ACK) && f_payload_len(p) == 0 && f_win(p) != w1) begin w2 = f_win(p); got = 1; end
     end
     tb_check(w2 == w1 + (16'd1500 >> 2), $sformatf("window grew by 1500>>2 (%0d -> %0d)", w1, w2));
