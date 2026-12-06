@@ -2014,7 +2014,14 @@ module tb_toe_top;
       tb_check(f_payload_len(p) == 100, "single 100B bypass segment");
       d = f_payload(p);
       tb_check(f_seq(p) == data_base + 1400, "100B segment seq");
-      tb_check((f_flags(p) & F_PSH) != 0, "100B single-segment write carries PSH");
+      // PSH only on a segment that ends in a new 64 KB block of the sequence
+      // space (not on every write: the receiver's GRO would flush per packet)
+      begin
+        bit [31:0] sq = f_seq(p);
+        bit [31:0] se = sq + 100;
+        tb_check(((f_flags(p) & F_PSH) != 0) == (se[31:16] != sq[31:16]),
+                 $sformatf("PSH %s on the 100B single-segment write", (f_flags(p) & F_PSH) ? "set" : "clear"));
+      end
       for (int i = 0; i < d.size() && i < 100; i++)
         if (d[i] !== pay[i]) begin
           tb_check(0, $sformatf("bypass payload mismatch at %0d", i));
@@ -2459,8 +2466,10 @@ module tb_toe_top;
     while (net_pkts.size() > 0) void'(net_pkts.pop_front());
 
     // app reads everything (one read per notification - required in the
-    // RX_DDR_BYPASS build where data is delivered per packet boundary)
-    // -> expect a spontaneous window-update ACK
+    // RX_DDR_BYPASS build where data is delivered per packet boundary).
+    // The window was far above half the buffer: no window-update ACK of its
+    // own (one per read defeated the delayed ACK); zero_window covers the
+    // update after the window was low.
     for (int i = 0; i < 3; i++) begin
       app_read(sid, 1400, rdata);
       tb_check(rdata.size() == 1400, $sformatf("app_read %0d got 1400 bytes", i));
@@ -2468,6 +2477,60 @@ module tb_toe_top;
     got_ack = 0;
     nn = 0;
     while (!got_ack && nn < 3) begin
+      wait_pkt(p, 100000, ok);
+      if (!ok) break;
+      if ((f_flags(p) & F_ACK) && f_payload_len(p) == 0 && f_win(p) > w_before)
+        got_ack = 1;
+      nn++;
+    end
+    tb_check(!got_ack, "no window-update ACK of its own while the window is above half the buffer");
+
+    // the ACK of the next data carries the reopened window
+    pay = gen_payload(1400, 8'h70);
+    peer_send_seg(F_ACK, pay);
+    peer_seq += 1400;
+    got_ack = 0;
+    while (!got_ack) begin
+      wait_pkt(p, 400000, ok);
+      if (!ok) begin tb_error("timeout waiting for the ACK of the next data"); return; end
+      if ((f_flags(p) & F_ACK) && f_ack(p) == peer_seq) begin
+        w_after = f_win(p);
+        got_ack = 1;
+      end
+    end
+    tb_check(w_after > w_before, $sformatf("data ACK carries the reopened window: %0d -> %0d", w_before, w_after));
+
+`ifdef NO_RX_BYPASS
+    // (RX_DDR_BYPASS=0 only: the bypass FIFO cannot hold such a backlog)
+    // More than half the buffer unread (96 x 1400B of 256KB), then the app
+    // reads: now the window update goes out on its own (without it a peer
+    // that saw a small window had to wait for its persist timer).
+    app_read(sid, 1400, rdata);
+    for (int i = 0; i < 96; i++) begin
+      pay = gen_payload(1400, i[7:0]);
+      peer_send_seg(F_ACK, pay);
+      wait_notif(n, 200000, ok);
+      tb_check(ok && n.length == 1400, $sformatf("backlog segment %0d notified", i));
+      if (!ok) return;
+      peer_seq += 1400;
+    end
+    got_ack = 0; w_before = 16'hFFFF;
+    while (!got_ack) begin
+      wait_pkt(p, 400000, ok);
+      if (!ok) begin tb_error("timeout waiting for the ACK of the backlog"); return; end
+      if ((f_flags(p) & F_ACK) && f_ack(p) == peer_seq) begin
+        w_before = f_win(p);
+        got_ack = 1;
+      end
+    end
+    flush_net(20000);
+    for (int i = 0; i < 96; i++) begin
+      app_read(sid, 1400, rdata);
+      if (rdata.size() != 1400) begin tb_check(0, $sformatf("backlog read %0d got %0d bytes", i, rdata.size())); return; end
+    end
+    got_ack = 0;
+    nn = 0;
+    while (!got_ack && nn < 200) begin
       wait_pkt(p, 400000, ok);
       if (!ok) break;
       if ((f_flags(p) & F_ACK) && f_payload_len(p) == 0 && f_win(p) > w_before) begin
@@ -2476,9 +2539,10 @@ module tb_toe_top;
       end
       nn++;
     end
-    tb_check(got_ack, "window-update ACK sent after app drained the buffer");
+    tb_check(got_ack, "window-update ACK sent after the app drained a window below half the buffer");
     if (got_ack)
       tb_info($sformatf("window update: %0d -> %0d", w_before, w_after));
+`endif
     repeat (2000) @(posedge ap_clk);
   endtask
 

@@ -61,7 +61,7 @@ dup ACKのみ送出(アプリ通知なし。内部の長さ0通知はrxAppNotifi
 | `port_release` | 両方 | B1回帰: セッション解体でエフェメラルポートがfreePortTableに返却(BRAM白箱プローブ) |
 | `opt_parser_robust` | 両方 | B5回帰: 不正/特殊オプション列(len=0、未知kind、WS=15)でも確立・転送可能 |
 | `buffer_wrap` | 両方 | B4回帰: 256KBバッファwrap/64KB境界をまたぐRX書込・app読出・再送読出のデータ整合 |
-| `window_update` | 両方 | F1回帰: appがバッファを読むと自発的にwindow update ACKが出る |
+| `window_update` | 両方 | 窓がバッファの半分より広い間は、appが読んでも単独のwindow update ACKを出さず、次のデータのACKが広がった窓を運ぶ。バッファの半分を超えて未読が溜まった後にappが読むと、自発的にwindow update ACKが出る(後半はRX_DDR_BYPASS=0のみ) |
 | `rx_ooo_overlap` | bypass=0 | B6回帰: ギャップ充填と重複する再送でもストールせず結合通知 |
 | `seq_window_check` | bypass=0 | F2回帰: ウィンドウ外セグメント排除(バッファ別名書込み防止)+2^32 wrapまたぎOOO再構成 |
 | `sack_rx_gen` | bypass=0 | S1回帰: SACK-Permitted交渉とdup ACK上の単一SACKブロック生成/拡大/消滅 |
