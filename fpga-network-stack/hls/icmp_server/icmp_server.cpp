@@ -428,7 +428,7 @@ void icmp_server(stream<net_axis<64> >&	dataIn,
 	static stream<ap_uint<16> > checksumStreams[2];
 	#pragma HLS STREAM variable=checksumStreams depth=16
 
-	#pragma HLS stream 		variable=packageBuffer1 			depth=64 //TODO change this one is crucial
+	#pragma HLS stream 		variable=packageBuffer1 			depth=256 //store and forward: has to hold a whole 1500 byte packet
 	#pragma HLS stream 		variable=udpPort2insertChecksum 	depth=8
 	#pragma HLS stream 		variable=udpPort2addIpHeader_data 	depth=192
 	#pragma HLS stream 		variable=validFifo 					depth=8
