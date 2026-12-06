@@ -50,48 +50,59 @@ void listening_port_table(	stream<listenRequest>&	rxApp2portTable_listen_req,
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
 
-	// one table for each interface (a port is open on each interface on its
-	// own); separate memories, so that all of them are cleared together
-	static bool listeningPortTable[NUM_INTERFACES][32768];
-	#pragma HLS ARRAY_PARTITION variable=listeningPortTable complete dim=1
+	// One word for each port with one bit for each interface: a port is open
+	// on each interface on its own. A word of NUM_INTERFACES bits takes the
+	// same block RAM as the single bit of the one interface core.
+	static ap_uint<NUM_INTERFACES> listeningPortTable[32768];
 	#pragma HLS reset variable=listeningPortTable off // cleared by TOE_CLEAR_AFTER_RESET, not by HLS
 	#pragma HLS bind_storage variable=listeningPortTable type=RAM_T2P impl=BRAM
 	#pragma HLS DEPENDENCE variable=listeningPortTable inter false
-	TOE_CLEAR_AFTER_RESET(lpt, 32768, for (int i = 0; i < NUM_INTERFACES; i++) { listeningPortTable[i][clrIdx(14, 0)] = false; })
+	TOE_CLEAR_AFTER_RESET(lpt, 32768, listeningPortTable[clrIdx(14, 0)] = 0;)
 
-	listenRequest listenReq;
-	ap_uint<16> currPort;
+	// A listen request reads the word of its port in one call and writes it
+	// back in the next one. The word written last is kept, so that requests
+	// for one port on several interfaces in a row see each other.
+	static bool lpt_update = false;
+	static listenRequest lpt_req;
+	static ap_uint<NUM_INTERFACES> lpt_word;
+	static bool lpt_lastValid = false;
+	static ap_uint<15> lpt_lastPort;
+	static ap_uint<NUM_INTERFACES> lpt_lastWord;
+
 	ap_uint<15+IF_ID_BITS> checkEntry;
 
-	if (!rxApp2portTable_listen_req.empty()) //check range, TODO make sure currPort is not equal in 2 consecutive cycles
+	if (lpt_update)
 	{
-		rxApp2portTable_listen_req.read(listenReq);
-		currPort = listenReq.port;
-		if (currPort[15])
+		//bit 15 set = stop listening on port(14,0). Listen ports live in
+		//0..32767, so this was previously an always-rejected request and
+		//the encoding is backward compatible on the same AXIS interface.
+		//Listening on an open port and closing a closed one succeed as well.
+		ap_uint<NUM_INTERFACES> word = lpt_word;
+		word[lpt_req.ifId] = !lpt_req.port[15];
+		listeningPortTable[lpt_req.port(14, 0)] = word;
+		lpt_lastPort = lpt_req.port(14, 0);
+		lpt_lastWord = word;
+		lpt_lastValid = true;
+		portTable2rxApp_listen_rsp.write(true);
+		lpt_update = false;
+	}
+	else if (!rxApp2portTable_listen_req.empty())
+	{
+		listenRequest listenReq = rxApp2portTable_listen_req.read();
+		ap_uint<NUM_INTERFACES> word = listeningPortTable[listenReq.port(14, 0)];
+		if (lpt_lastValid && lpt_lastPort == listenReq.port(14, 0))
 		{
-			//bit 15 set = stop listening on port(14,0). Listen ports live in
-			//0..32767, so this was previously an always-rejected request and
-			//the encoding is backward compatible on the same AXIS interface.
-			listeningPortTable[listenReq.ifId][currPort(14, 0)] = false;
-			portTable2rxApp_listen_rsp.write(true);
+			word = lpt_lastWord;
 		}
-		//return true when the port is already open
-		else if (listeningPortTable[listenReq.ifId][currPort(14, 0)])
-		{
-			portTable2rxApp_listen_rsp.write(true);
-		}
-		else
-		{
-			listeningPortTable[listenReq.ifId][currPort(14, 0)] = true;
-			portTable2rxApp_listen_rsp.write(true);
-		}
+		lpt_req = listenReq;
+		lpt_word = word;
+		lpt_update = true;
 	}
 	else if (!pt_portCheckListening_req_fifo.empty())
 	{
-		//pt_portCheckListening_req_fifo.read(checkPort15);
-		//pt_portCheckListening_rsp_fifo.write(listeningPortTable[checkPort15]);
 		pt_portCheckListening_req_fifo.read(checkEntry);
-		pt_portCheckListening_rsp_fifo.write(listeningPortTable[checkEntry(14+IF_ID_BITS, 15)][checkEntry(14, 0)]);
+		ap_uint<NUM_INTERFACES> word = listeningPortTable[checkEntry(14, 0)];
+		pt_portCheckListening_rsp_fifo.write(word[checkEntry(14+IF_ID_BITS, 15)]);
 	}
 }
 /** @ingroup port_table
