@@ -49,6 +49,7 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 	enum tai_states {READ_REQUEST, READ_META};
 	static tai_states tai_state = READ_REQUEST;
 	static appTxMeta tasi_writeMeta;
+	static ap_uint<16> tasi_wrSeq = 0; // NetRV patch 0003: numbers the accepted app writes
 
 	txAppTxSarReply writeSar;
 	sessionState state;
@@ -117,7 +118,10 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 
 				tasi_meta2pkgPushCmd.write(mmCmd(pkgAddr, tasi_writeMeta.length));
 				appTxDataRsp.write(appTxRsp(tasi_writeMeta.sessionID, tasi_writeMeta.length, maxWriteLength, NO_ERROR));
-				txAppStream2eventEng_setEvent.write(event(TX, tasi_writeMeta.sessionID, writeSar.mempt, tasi_writeMeta.length));
+				event txEv(TX, tasi_writeMeta.sessionID, writeSar.mempt, tasi_writeMeta.length);
+				tasi_wrSeq++;
+				txEv.wrSeq = tasi_wrSeq;
+				txAppStream2eventEng_setEvent.write(txEv);
 				txApp2txSar_upd_req.write(txAppTxSarQuery(tasi_writeMeta.sessionID, writeSar.mempt+tasi_writeMeta.length));
 				tai_state = READ_REQUEST;
 			}

@@ -69,6 +69,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 				hls::stream<bool>&						txEng_isLookUpFifoOut,
 #if (TCP_NODELAY)
 				hls::stream<ap_uint<2> >&				txEng_isDDRbypass, //0=from mem, 1=bypass, 2=discard dup then mem
+				hls::stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 				hls::stream<fourTuple>&					txEng_tupleShortCutFifoOut,
 				hls::stream<ap_uint<1> >&				readCountFifo,
@@ -99,9 +100,38 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 	ap_uint<WINDOW_BITS> slowstart_threshold;
 	static tx_engine_meta meta;
 	rstEvent resetEvent;
+#if (TCP_NODELAY)
+	// NetRV patch 0003: an app write larger than the session MSS is read back
+	// from the TX buffer. The read command of its first segment is held until
+	// tx_app_interface reports that the write of this app write (wrSeq) has
+	// completed (DataMover status); before, the read could overtake the write
+	// and send stale buffer contents. Only the read command waits: the first
+	// segment's metadata (code 2) is already out, so read_data_arbiter discards
+	// the duplicate bypass packet and the write to memory can complete.
+	static ap_uint<16> ml_wrDone = 0;
+	static bool ml_rdHold = false;
+	static mmCmd ml_rdHoldCmd;
+	static ap_uint<16> ml_rdHoldSeq;
+	if (!txApp2txEng_wrDone.empty())
+	{
+		ml_wrDone = txApp2txEng_wrDone.read();
+	}
+#endif
 
 	isnClock++;
 
+#if (TCP_NODELAY)
+	if (ml_rdHold)
+	{
+		ap_uint<16> ahead = ml_wrDone - ml_rdHoldSeq;
+		if (ahead[15] == 0)
+		{
+			txBufferReadCmd.write(ml_rdHoldCmd);
+			ml_rdHold = false;
+		}
+	}
+	else
+#endif
 	switch (ml_FsmState)
 	{
 	case 0:
@@ -262,7 +292,17 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 						txEng2rtt_event.write(rttEvent(ml_curEvent.sessionID, txSar.not_ackd + ml_curEvent.length, 0));
 					}
 
-					txBufferReadCmd.write(mmCmd(pkgAddr, meta.length));
+					if (ml_segOffset == 0)
+					{
+						// NetRV patch 0003: wait for the write (see above)
+						ml_rdHoldCmd = mmCmd(pkgAddr, meta.length);
+						ml_rdHoldSeq = ml_curEvent.wrSeq;
+						ml_rdHold = true;
+					}
+					else
+					{
+						txBufferReadCmd.write(mmCmd(pkgAddr, meta.length));
+					}
 					txEng_ipMetaFifoOut.write(ipMetaEct | (meta.length + (meta.ts ? 12 : 0)));
 					txEng_tcpMetaFifoOut.write(meta);
 					txEng_isLookUpFifoOut.write(true);
@@ -2269,6 +2309,7 @@ void tx_engine(	stream<extendedEvent>&			eventEng2txEng_event,
 				stream<net_axis<WIDTH> >&			txBufferReadData,
 #if (TCP_NODELAY)
 				stream<net_axis<WIDTH> >&			txApp2txEng_data_stream,
+				stream<ap_uint<16> >&			txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 				stream<fourTuple>&				sLookup2txEng_rev_rsp,
 				stream<ap_uint<17> >&			txEng2rxSar_req,
@@ -2369,6 +2410,7 @@ void tx_engine(	stream<extendedEvent>&			eventEng2txEng_event,
 				txEng_isLookUpFifo,
 #if (TCP_NODELAY)
 				txEng_isDDRbypass,
+				txApp2txEng_wrDone,
 #endif
 				txEng_tupleShortCutFifo,
 				readCountFifo,
@@ -2419,6 +2461,7 @@ template void tx_engine<DATA_WIDTH>(	stream<extendedEvent>&			eventEng2txEng_eve
 				stream<net_axis<DATA_WIDTH> >&			txBufferReadData,
 #if (TCP_NODELAY)
 				stream<net_axis<DATA_WIDTH> >&			txApp2txEng_data_stream,
+				stream<ap_uint<16> >&			txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 				stream<fourTuple>&				sLookup2txEng_rev_rsp,
 				stream<ap_uint<17> >&			txEng2rxSar_req,

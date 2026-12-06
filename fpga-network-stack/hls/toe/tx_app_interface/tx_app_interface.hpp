@@ -62,6 +62,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<net_axis<WIDTH> >&				txBufferWriteData,
 #if (TCP_NODELAY)
 					stream<net_axis<WIDTH> >&				txApp2txEng_data_stream,
+					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 

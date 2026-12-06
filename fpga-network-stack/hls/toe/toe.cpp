@@ -737,6 +737,9 @@ void toe(	// Data & Memory Interface
 
    static stream<net_axis<WIDTH> >                 txApp2txEng_data_stream("txApp2txEng_data_stream");
    #pragma HLS stream variable=txApp2txEng_data_stream   depth=1024
+   // NetRV patch 0003: app write numbers whose TX buffer write completed (tx_app_interface -> tx_engine)
+   static stream<ap_uint<16> >                     txApp2txEng_wrDone("txApp2txEng_wrDone");
+   #pragma HLS stream variable=txApp2txEng_wrDone   depth=16
 	/*
 	 * Data Structures
 	 */
@@ -871,6 +874,7 @@ void toe(	// Data & Memory Interface
 				txBufferReadData,
 #if (TCP_NODELAY)
             txApp2txEng_data_stream,
+            txApp2txEng_wrDone,
 #endif
 				sLookup2txEng_rev_rsp,
 				txEng2rxSar_req,
@@ -923,6 +927,7 @@ void toe(	// Data & Memory Interface
 						txBufferWriteData,
 #if (TCP_NODELAY)
                   txApp2txEng_data_stream,
+                  txApp2txEng_wrDone,
 #endif
 						txApp2txSar_push,
 						openConnRsp,

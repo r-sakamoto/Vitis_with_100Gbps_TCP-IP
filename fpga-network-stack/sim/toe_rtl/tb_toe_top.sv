@@ -267,6 +267,9 @@ module tb_toe_top;
   //                saddr[63:32], tag[67:64], rsvd[71:68]
   //---------------------------------------------------------------------------
   byte unsigned tx_mem [longint unsigned];
+  // cycles between the end of a TX buffer write and its commit to tx_mem + status
+  // (a DDR write that is still in flight; 0 = written as the data arrives)
+  int txwr_lat = 0;
 
   typedef struct packed { bit [31:0] saddr; bit [22:0] bbt; } memcmd_t;
   memcmd_t txwr_cmds[$];
@@ -299,13 +302,15 @@ module tb_toe_top;
       while (txwr_cmds.size() == 0) @(posedge ap_clk);
       c = txwr_cmds.pop_front();
       addr = c.saddr; remaining = c.bbt;
+      begin
+      longint unsigned pa[$]; byte unsigned pd[$];
       txwr_tready <= 1;
       while (remaining > 0) begin
         @(posedge ap_clk);
         if (txwr_tvalid && txwr_tready) begin
           for (int i = 0; i < 8; i++) begin
             if (remaining > 0 && txwr_tkeep[i]) begin
-              tx_mem[addr] = txwr_tdata[8*i +: 8];
+              pa.push_back(addr); pd.push_back(txwr_tdata[8*i +: 8]);
               addr++; remaining--;
             end
           end
@@ -313,6 +318,9 @@ module tb_toe_top;
         end
       end
       txwr_tready <= 0;
+      repeat (txwr_lat) @(posedge ap_clk);
+      foreach (pa[i]) tx_mem[pa[i]] = pd[i];
+      end
       // status: okay=1 at bit7 (tag[3:0], interr, decerr, slverr, okay)
       txwr_sts_tdata  <= 8'h80;
       txwr_sts_tvalid <= 1;
@@ -5293,6 +5301,7 @@ module tb_toe_top;
       "pure_fin_close" : test_pure_fin_close();
       "mss_option"     : test_mss_option();
       "tx_segmentation": test_tx_segmentation();
+      "tx_seg_wr_latency": begin txwr_lat = 3000; test_tx_segmentation(); end
       "fast_recovery"  : test_fast_recovery();
       "sack_selective_rtx": test_sack_selective_rtx();
       "half_close"     : test_half_close();

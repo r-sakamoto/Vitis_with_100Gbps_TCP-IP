@@ -63,6 +63,8 @@ void txAppStatusHandler(stream<mmStatus>&				txBufferWriteStatus,
 						stream<event>&					tasi_eventCacheFifo,
 #if !(TCP_NODELAY)
 						stream<event>&					txAppStream2eventEng_setEvent,
+#else
+						stream<ap_uint<16> >&			txApp2txEng_wrDone,
 #endif
 						stream<txAppTxSarPush>&			txApp2txSar_app_push)
 {
@@ -106,6 +108,8 @@ void txAppStatusHandler(stream<mmStatus>&				txBufferWriteStatus,
 					txApp2txSar_app_push.write(txAppTxSarPush(ev.sessionID, ev.address+ev.length)); // App pointer update, pointer is released
 #if !(TCP_NODELAY)
 					txAppStream2eventEng_setEvent.write(ev);
+#else
+					txApp2txEng_wrDone.write(ev.wrSeq); // NetRV patch 0003: the write is in memory
 #endif
 					tash_state = READ_EV;
 				}
@@ -121,6 +125,8 @@ void txAppStatusHandler(stream<mmStatus>&				txBufferWriteStatus,
 				txApp2txSar_app_push.write(txAppTxSarPush(ev.sessionID, ev.address+ev.length)); // App pointer update, pointer is released
 #if !(TCP_NODELAY)
 				txAppStream2eventEng_setEvent.write(ev);
+#else
+				txApp2txEng_wrDone.write(ev.wrSeq); // NetRV patch 0003: the write is in memory
 #endif
 				tash_state = READ_EV;
 			}
@@ -204,6 +210,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<net_axis<WIDTH> >&				txBufferWriteData,
 #if (TCP_NODELAY)
 					stream<net_axis<WIDTH> >&				txApp2txEng_data_stream,
+					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 
@@ -256,6 +263,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 	txAppStatusHandler(	txBufferWriteStatus,
 #if (TCP_NODELAY)
 						txApp_txEventCache,
+						txApp2txEng_wrDone,
 #else
 						txApp_eventCacheFifo,
 						txApp2eventEng_setEvent,
@@ -317,6 +325,7 @@ template void tx_app_interface<DATA_WIDTH>(	stream<appTxMeta>&			appTxDataReqMet
 					stream<net_axis<DATA_WIDTH> >&				txBufferWriteData,
 #if (TCP_NODELAY)
 					stream<net_axis<DATA_WIDTH> >&				txApp2txEng_data_stream,
+					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
 
