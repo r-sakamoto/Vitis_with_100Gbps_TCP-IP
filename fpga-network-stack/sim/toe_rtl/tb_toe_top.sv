@@ -5381,7 +5381,9 @@ module tb_toe_top;
     for (int k = 0; k < NUM_IF; k++) begin
       TOE_IP = IF_IP[k];
       app_open(PEER_IP, 16'd60000, k);
-      expect_flags(F_SYN, $sformatf("SYN of if %0d", k), p, 100000, 0);
+      // delayed ACKs of the sessions opened before may still come out
+      // (builds with scaled timers): skip them
+      expect_flags(F_SYN, $sformatf("SYN of if %0d", k), p, 100000, 1);
       if (err_count) return;
       tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: SYN src ip %h expected %h", k, f_src_ip(p), IF_IP[k]));
       tb_check(f_dst_ip(p) == PEER_IP && f_dst_port(p) == 16'd60000, $sformatf("if %0d: SYN destination", k));
@@ -5394,8 +5396,10 @@ module tb_toe_top;
                         peer_seq, peer_ack, F_SYN | F_ACK, 16'hFFFF,
                         syn_options(1), no_bytes()));
       peer_seq += 1;
-      expect_flags(F_ACK, "final ACK of 3WHS", p, 100000, 0);
-      if (err_count) return;
+      do begin
+        expect_flags(F_ACK, "final ACK of 3WHS", p, 100000, 0);
+        if (err_count) return;
+      end while (f_src_port(p) != eport[k]); // not a late ACK of an earlier session
       tb_check(f_src_ip(p) == IF_IP[k], $sformatf("if %0d: 3WHS ACK src ip", k));
       nn = 0;
       while (openrsp_q.size() == 0 && nn < 50000) begin @(posedge ap_clk); nn++; end
