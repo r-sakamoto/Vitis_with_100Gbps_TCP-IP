@@ -118,20 +118,31 @@ listen の開始と解除は同じストリーム(`s_axis_tcp_listen_port` 32bit
   逆引きテーブルはインターフェースIDを相手ポートと同じワードに持ち、TXの送信元IPを選ぶ
 - `toe.cpp` の `ifIdTable`: セッション → インターフェースIDのLUTRAM。notification / rxDataRspMeta /
   openConnRsp を出口で1か所だけ書き換えるので、rx_engine・tx_engine・タイマ・SARテーブルは無変更
-- `port_table`: listen テーブルを `{ifId, port}` で引く(32768 → 4×32768 エントリ×1bit)。rx_engine は宛先IPを付けてポートを照会する
+- `port_table`: listen テーブルはポートごとに1ワード(32768 エントリ × 4bit、bit i = インターフェース i で listen 中)。
+  rx_engine は宛先IPを付けてポートを照会する。開始・解除は読み出し → 1bit 変更 → 書き戻しの2サイクル
 - `ip_handler`: 4つのIPのどれか(またはブロードキャスト)宛てを受信
 - `arp_server_subnet`: 4つのIPそれぞれにそのインターフェースのMACで応答。ARPテーブルは共有
 - `mac_ip_encode`: 送信パケットの送信元IPからインターフェースを求め、そのMACを送信元MACにする
 
-リソース (toe_top, 10G/64bit, MAX_SESSIONS=1000, RX_DDR_BYPASS=1, HLS見積り):
+### リソースとタイミング
 
-| | 単一IP | 4インターフェース | 増分 |
-|---|---|---|---|
-| BRAM | 183 | 184 | +1 |
-| FF | 55691 | 57183 | +2.7% |
-| LUT | 105498 | 106628 | +1.1% |
+toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した結果
+(xcvc1902-vsvd1760-2MP-e-S, 6.4ns, 10G/64bit, MAX_SESSIONS=1000, 1シード)。
+単一IP・4インターフェースとも U25 / tile フィードバック(`docs/u25_tile_feedback.md`)取り込み後。
 
-(うちインターフェースごとの listen の分は FF +70 / LUT +100、BRAM増なし)
+| | 単一IP bypass=1 | 4IF bypass=1 | 単一IP bypass=0 | 4IF bypass=0 |
+|---|---|---|---|---|
+| WNS (ns) | +0.809 | +0.472 | +0.481 | +0.774 |
+| WHS (ns) | +0.011 | +0.015 | +0.016 | +0.019 |
+| CLB LUT | 26,327 | 27,020 (+2.6%) | 29,380 | 29,918 (+1.8%) |
+| CLB レジスタ | 36,620 | 37,175 (+1.5%) | 39,671 | 40,339 (+1.7%) |
+| RAMB36 / RAMB18 | 58 / 38 | 58 / 38 | 58 / 38 | 58 / 38 |
+
+- BRAM は単一IPと同じ。以前の版は listen テーブルを 131072×1bit で持っており、HLS 見積りでは BRAM +1 だったが、
+  配置配線後は RAMB36 が 82 個(+24)になっていた(このデバイスでは 32K×1bit の真のデュアルポートが RAMB36 8個、
+  32K×4bit も同じ8個に収まる)。4bit ワードのテーブルにして解消した
+- どの構成もタイミングを満たす。WNS の差は配置配線のばらつきの範囲とみられる(複数シードでは未確認)
+- HLS 見積り (BRAM / FF / LUT): bypass=1 184 / 59,471 / 109,102、bypass=0 184 / 63,150 / 125,997
 
 ## 制約
 
@@ -139,3 +150,5 @@ listen の開始と解除は同じストリーム(`s_axis_tcp_listen_port` 32bit
 - UDP / ICMP / ホストARP検索 (`arp` レジスタ) はインターフェース0のアドレスを使う
 - 入力側の sessionID に載せたインターフェースIDは検査しない
 - テスト: `sim/toe_rtl` の `multi_if` / `multi_if_ooo` / `multi_if_listen`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能
+- U25 / tile フィードバック取り込み後の結果 (RX_DDR_BYPASS=1 / 0): 全回帰 39/39、44/44 PASS (インターフェース0と、3 または 1 の両方で実行)。
+  タイマ系 (タイマ短縮ビルド、インターフェース2) は bypass=1 が 16/16 PASS、bypass=0 は 14本 PASS で `rt_abort` と `keepalive` が実行中
