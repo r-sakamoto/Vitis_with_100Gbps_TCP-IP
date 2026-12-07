@@ -57,6 +57,7 @@ sessionID[15:14] = interface ID,  sessionID[13:0] = session
 | `openConnReq` | 入力 | **新フィールド `ifId`**: TDATA 48 → 56bit, `[31:0]` IP, `[47:32]` port, `[49:48]` ifId |
 | `rxDataReq` / `txDataReqMeta` / `closeConnReq` | 入力 | `[15:14]` に載せてもよい。コアは `[13:0]` だけを使う(検査はしない) |
 | `txDataRsp` | 出力 | `txDataReqMeta` で渡された sessionID をそのまま返す |
+| `txSpace` (`m_axis_tx_space`) | 出力 | `sessionID[15:14]` にコアが設定。送信クレジット用の通知で、内容は `docs/u25_tile_feedback.md` |
 
 つまり出力で受け取った sessionID をそのまま入力に渡せばよく、下位14bitだけを渡しても動く。
 受動オープンのセッションは、SYNの宛先IPで決まるインターフェースに属する。
@@ -128,21 +129,20 @@ listen の開始と解除は同じストリーム(`s_axis_tcp_listen_port` 32bit
 
 toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した結果
 (xcvc1902-vsvd1760-2MP-e-S, 6.4ns, 10G/64bit, MAX_SESSIONS=1000, 1シード)。
-単一IP・4インターフェースとも U25 / tile フィードバック(`docs/u25_tile_feedback.md`)取り込み後。
+単一IP・4インターフェースとも U25 / tile フィードバック(`docs/u25_tile_feedback.md`、TX space 通知ポートを含む)取り込み後。
 
 | | 単一IP bypass=1 | 4IF bypass=1 | 単一IP bypass=0 | 4IF bypass=0 |
 |---|---|---|---|---|
-| WNS (ns) | +0.809 | +0.472 | +0.481 | +0.774 |
-| WHS (ns) | +0.011 | +0.015 | +0.016 | +0.019 |
-| CLB LUT | 26,327 | 27,020 (+2.6%) | 29,380 | 29,918 (+1.8%) |
-| CLB レジスタ | 36,620 | 37,175 (+1.5%) | 39,671 | 40,339 (+1.7%) |
+| WNS (ns) | +0.826 | +0.645 | +0.611 | +0.778 |
+| WHS (ns) | +0.017 | +0.019 | +0.013 | +0.013 |
+| CLB LUT | 26,589 | 26,925 (+1.3%) | 29,481 | 29,899 (+1.4%) |
+| CLB レジスタ | 36,873 | 37,588 (+1.9%) | 40,019 | 40,451 (+1.1%) |
 | RAMB36 / RAMB18 | 58 / 38 | 58 / 38 | 58 / 38 | 58 / 38 |
 
 - BRAM は単一IPと同じ。以前の版は listen テーブルを 131072×1bit で持っており、HLS 見積りでは BRAM +1 だったが、
   配置配線後は RAMB36 が 82 個(+24)になっていた(このデバイスでは 32K×1bit の真のデュアルポートが RAMB36 8個、
   32K×4bit も同じ8個に収まる)。4bit ワードのテーブルにして解消した
 - どの構成もタイミングを満たす。WNS の差は配置配線のばらつきの範囲とみられる(複数シードでは未確認)
-- HLS 見積り (BRAM / FF / LUT): bypass=1 184 / 59,471 / 109,102、bypass=0 184 / 63,150 / 125,997
 
 ## 制約
 
@@ -152,3 +152,5 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
 - テスト: `sim/toe_rtl` の `multi_if` / `multi_if_ooo` / `multi_if_listen`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能
 - U25 / tile フィードバック取り込み後の結果 (RX_DDR_BYPASS=1 / 0): 全回帰 39/39、44/44 PASS (インターフェース0と、3 または 1 の両方で実行)。
   タイマ系 (タイマ短縮ビルド、インターフェース2) は bypass=1 / 0 とも 16/16 PASS
+- TX space 通知ポート追加後 (RX_DDR_BYPASS=1 / 0): 全回帰 40/40、45/45 PASS (`tx_space` を含む。インターフェース0と、2 または 3 の両方で実行)。
+  タイマ系はこの変更では再実行していない
