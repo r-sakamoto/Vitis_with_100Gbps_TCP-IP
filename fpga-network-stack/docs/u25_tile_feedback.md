@@ -35,7 +35,7 @@ RTL シミュレーション (xsim, `sim/toe_rtl/run_sim.sh`)。
 | 構成 | 全回帰 | タイマ系 (タイマ短縮ビルド) |
 |---|---|---|
 | RX_DDR_BYPASS=1 | 36/36 PASS | 13/13 PASS |
-| RX_DDR_BYPASS=0 | 41/41 PASS | 12/13 PASS、`keepalive` は実行中 (bypass=0 は1本に十数時間かかる) |
+| RX_DDR_BYPASS=0 | 41/41 PASS | 13/13 PASS (`rt_abort` と `keepalive` は1本に約10時間かかる) |
 
 ## リソースとタイミング
 
