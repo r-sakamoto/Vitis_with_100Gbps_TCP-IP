@@ -15,6 +15,10 @@ add_files ${CMAKE_CURRENT_SOURCE_DIR}/udp.cpp -cflags "-I${CMAKE_CURRENT_BINARY_
 #add_files -tb test_udp.cpp
 
 
+# reset the state variables as well: after a reset in the middle of a frame the
+# processes of the core have to agree again on where a frame starts
+config_rtl -reset state
+
 #Check which command
 set command [lindex $argv 2]
 

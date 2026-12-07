@@ -61,9 +61,15 @@ void process_arp_pkg(	hls::stream<net_axis<WIDTH> >&		dataIn,
 				}
 				else if (header.isReply())
 				{
-					arpTableInsertFifo.write(arpTableEntry(header.getSenderProtoAddr(), header.getSenderHwAddr(), true));
 					pag_replyCounter++;
 					regReplyCount = pag_replyCounter;
+				}
+				// Learn the sender of everything that is addressed to us, requests
+				// as well (RFC 826): a peer that is about to talk to us has just
+				// asked for our address, so the answer to it does not miss.
+				if (header.isRequest() || header.isReply())
+				{
+					arpTableInsertFifo.write(arpTableEntry(header.getSenderProtoAddr(), header.getSenderHwAddr(), true));
 				}
 			}
 			header.clear();
@@ -171,42 +177,89 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
                 stream<arpTableReply>&		hostIpEncode_rsp,
                 stream<ap_uint<32> >&		arpRequestMetaFifo)
 {
-#pragma HLS PIPELINE II=1
+// II=2: what is done next depends on the entry read from the block RAM
+#pragma HLS PIPELINE II=2
 
 	static arpTableEntry		arpTable[256];
+	#pragma HLS reset variable=arpTable off
 	#pragma HLS bind_storage variable=arpTable type=RAM_1P impl=BRAM
 	#pragma HLS DEPENDENCE variable=arpTable inter false
+
+	// the block RAM keeps its content over a reset: clear it first
+	static ap_uint<9>	at_clearIdx = 0;
+	// lookup of mac_ip_encode that waits for the reply to its ARP request
+	static bool			at_waiting = false;
+	static ap_uint<32>	at_waitIp = 0;
+	static ap_uint<17>	at_waitCount = 0;
 
 	ap_uint<32>			query_ip;
 	arpTableEntry		currEntry;
 
-
-	if (!arpTableInsertFifo.empty())
+	if (!at_clearIdx[8])
+	{
+		arpTable[at_clearIdx(7, 0)] = arpTableEntry(0, 0, false);
+		at_clearIdx++;
+	}
+	else if (!arpTableInsertFifo.empty())
 	{
 		arpTableInsertFifo.read(currEntry);
 		arpTable[currEntry.ipAddress(31,24)] = currEntry;
+		if (at_waiting && currEntry.ipAddress == at_waitIp)
+		{
+			macIpEncode_rsp.write(arpTableReply(currEntry.macAddress, true));
+			at_waiting = false;
+		}
+	}
+	else if (at_waiting)
+	{
+		if (at_waitCount == 0)
+		{
+			arpTable[at_waitIp(31,24)] = arpTableEntry(at_waitIp, 0, false, true);
+			macIpEncode_rsp.write(arpTableReply(0, false));
+			at_waiting = false;
+		}
+		else
+		{
+			at_waitCount--;
+		}
 	}
 	else if (!macIpEncode_req.empty())
 	{
 		macIpEncode_req.read(query_ip);
 		currEntry = arpTable[query_ip(31,24)];
-		if (!currEntry.valid)
+		// the table is indexed with the last byte of the address only
+		bool sameIp = (currEntry.ipAddress == query_ip);
+		if (currEntry.valid && sameIp)
+		{
+			macIpEncode_rsp.write(arpTableReply(currEntry.macAddress, true));
+		}
+		else
 		{
 			// send ARP request
 			arpRequestMetaFifo.write(query_ip);
+			if (currEntry.failed && sameIp)
+			{
+				macIpEncode_rsp.write(arpTableReply(0, false));
+			}
+			else
+			{
+				at_waiting = true;
+				at_waitIp = query_ip;
+				at_waitCount = ARP_MISS_WAIT - 1;
+			}
 		}
-		macIpEncode_rsp.write(arpTableReply(currEntry.macAddress, currEntry.valid));
 	}
 	else if (!hostIpEncode_req.empty())
 	{
 		hostIpEncode_req.read(query_ip);
 		currEntry = arpTable[query_ip(31,24)];
-		if (!currEntry.valid)
+		bool hit = currEntry.valid && (currEntry.ipAddress == query_ip);
+		if (!hit)
 		{
 			// send ARP request
 			arpRequestMetaFifo.write(query_ip);
 		}
-		hostIpEncode_rsp.write(arpTableReply(currEntry.macAddress, currEntry.valid));
+		hostIpEncode_rsp.write(arpTableReply(currEntry.macAddress, hit));
 	}
 
 }
