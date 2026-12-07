@@ -9,6 +9,7 @@
 #   ./run_sim.sh                 # all tests
 #   ./run_sim.sh miss_wait       # one test
 #   HLS_DIR=<build dir>/hls WORK_TAG=_x ./run_sim.sh
+#   MULTI_IF=1 IFID=2 ./run_sim.sh   # cores with several local interfaces, test on interface 2
 set -e
 VIVADO_SETTINGS=${VIVADO_SETTINGS:-/home/nvm/tools/Vivado/2022.1/settings64.sh}
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +26,9 @@ for m in arp_server_subnet ip_handler mac_ip_encode; do
     cp -f $V/*.dat . 2>/dev/null || true
 done
 xvlog ${FILES} > xvlog_rtl.log 2>&1 || { tail -30 xvlog_rtl.log; exit 1; }
-xvlog -sv "${SCRIPT_DIR}/tb_ip_arp.sv" > xvlog_tb.log 2>&1 || { tail -40 xvlog_tb.log; exit 1; }
+DEFINES=""
+if [ -n "${MULTI_IF}" ]; then DEFINES="-d MULTI_IF -d TB_IFID=${IFID:-0}"; fi
+xvlog -sv ${DEFINES} "${SCRIPT_DIR}/tb_ip_arp.sv" > xvlog_tb.log 2>&1 || { tail -40 xvlog_tb.log; exit 1; }
 xelab tb_ip_arp -s tb_ip_arp_snap --timescale 1ns/1ps > xelab.log 2>&1 || { tail -40 xelab.log; exit 1; }
 
 ARGS=()
