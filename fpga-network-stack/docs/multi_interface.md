@@ -151,4 +151,4 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
 - 入力側の sessionID に載せたインターフェースIDは検査しない
 - テスト: `sim/toe_rtl` の `multi_if` / `multi_if_ooo` / `multi_if_listen`、および全テストを `IFID=<n>` で任意のインターフェース上で実行可能
 - U25 / tile フィードバック取り込み後の結果 (RX_DDR_BYPASS=1 / 0): 全回帰 39/39、44/44 PASS (インターフェース0と、3 または 1 の両方で実行)。
-  タイマ系 (タイマ短縮ビルド、インターフェース2) は bypass=1 が 16/16 PASS、bypass=0 は 14本 PASS で `rt_abort` と `keepalive` が実行中
+  タイマ系 (タイマ短縮ビルド、インターフェース2) は bypass=1 / 0 とも 16/16 PASS
