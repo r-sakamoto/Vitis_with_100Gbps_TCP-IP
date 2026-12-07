@@ -108,7 +108,9 @@ void sessionReleaseTee(	stream<ap_uint<16> >& in,
  *
  *  The table has one read port, so one message is stamped per cycle. The
  *  inputs are served round robin: none of them carries more than one message
- *  per received segment or per read request.
+ *  per received segment or per read request. The TX space notifications are
+ *  stamped in the cycles that none of these inputs uses, and only when the
+ *  output has room: they are lossy and must never hold up the others.
  *  @param[in]		sLookup2ifIdTable_insert
  *  @param[in]		rxDataRspMetaIn
  *  @param[in]		notificationIn
@@ -117,6 +119,8 @@ void sessionReleaseTee(	stream<ap_uint<16> >& in,
  *  @param[out]		rxDataRspMetaOut
  *  @param[out]		notificationOut
  *  @param[out]		openStatusOut
+ *  @param[in]		txSpaceIn
+ *  @param[out]		txSpaceOut
  */
 void ifIdTable(	stream<ifIdInsert>&			sLookup2ifIdTable_insert,
 				stream<ap_uint<16> >&		rxDataRspMetaIn,
@@ -125,7 +129,9 @@ void ifIdTable(	stream<ifIdInsert>&			sLookup2ifIdTable_insert,
 				stream<openStatus>&			timer2txApp_openStatus,
 				stream<ap_uint<16> >&		rxDataRspMetaOut,
 				stream<appNotification>&	notificationOut,
-				stream<openStatus>&			openStatusOut)
+				stream<openStatus>&			openStatusOut,
+				stream<appTxSpace>&			txSpaceIn,
+				stream<appTxSpace>&			txSpaceOut)
 {
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
@@ -205,6 +211,12 @@ void ifIdTable(	stream<ifIdInsert>&			sLookup2ifIdTable_insert,
 			openStatusOut.write(status);
 			break;
 		}
+	}
+	else if (!txSpaceIn.empty() && !txSpaceOut.full())
+	{
+		appTxSpace space = txSpaceIn.read();
+		space.sessionID = appSessionHandle(space.sessionID, ifIdOfSession[space.sessionID(SESSION_ID_BITS-1, 0)]);
+		txSpaceOut.write(space);
 	}
 }
 
@@ -585,6 +597,18 @@ void rxAppWrapper(	stream<appReadRequest>&			appRxDataReq,
 	stream_merger(rxEng2rxApp_notification, timer2rxApp_notification, appNotification);
 }
 
+/* The TX space notifications to the application port. tx_app_table writes
+ * them non-blocking into a small FIFO; this moves them out (it alone waits for the port). */
+void app_tx_space_out(stream<appTxSpace>& in, stream<appTxSpace>& out)
+{
+#pragma HLS PIPELINE II=1
+#pragma HLS INLINE off
+	if (!in.empty())
+	{
+		out.write(in.read());
+	}
+}
+
 /** @defgroup tcp_module TCP Module
  *  @defgroup app_if Application Interface
  *  @ingroup tcp_module
@@ -663,6 +687,7 @@ void toe(	// Data & Memory Interface
 			stream<net_axis<WIDTH> >&						rxDataRsp,
 			stream<openStatus>&						openConnRsp,
 			stream<appTxRsp>&					txDataRsp,
+			stream<appTxSpace>&					txSpace,
 #if RX_DDR_BYPASS
 			// Data counts for external FIFO
 			ap_uint<16>						axis_data_count,
@@ -744,6 +769,12 @@ void toe(	// Data & Memory Interface
 	static stream<rxTxSarReply>			txSar2rxEng_upd_rsp("txSar2rxEng_upd_rsp");
 	static stream<txSarAckPush>			txSar2txApp_ack_push("txSar2txApp_ack_push");
 	static stream<txAppTxSarPush>		txApp2txSar_push("txApp2txSar_push");
+	static stream<appTxSpace>			txApp2app_space("txApp2app_space");
+	static stream<appTxSpace>			ifIdTable2app_space("ifIdTable2app_space");
+	#pragma HLS stream variable=txApp2app_space		depth=8
+	#pragma HLS stream variable=ifIdTable2app_space	depth=4
+	#pragma HLS aggregate variable=txApp2app_space compact=bit
+	#pragma HLS aggregate variable=ifIdTable2app_space compact=bit
 	#pragma HLS stream variable=txEng2txSar_upd_req		depth=16
 	#pragma HLS stream variable=txSar2txEng_upd_rsp		depth=16
 	//#pragma HLS stream variable=txApp2txSar_upd_req		depth=2
@@ -1049,7 +1080,9 @@ void toe(	// Data & Memory Interface
 				timer2txApp_notification,
 				rxDataRspMeta,
 				notification,
-				ifIdTable2txApp_openStatus);
+				ifIdTable2txApp_openStatus,
+				txApp2app_space,
+				ifIdTable2app_space);
 
 	tx_app_interface<WIDTH>(	txDataReqMeta,
 						txDataReq,
@@ -1073,12 +1106,14 @@ void toe(	// Data & Memory Interface
                   txApp2txEng_wrDone,
 #endif
 						txApp2txSar_push,
+						txApp2app_space,
 						openConnRsp,
 						txApp2sLookup_req,
 						//txApp2portTable_port_req,
 						txApp2stateTable_upd_req,
 						txApp2eventEng_setEvent);
 
+	app_tx_space_out(ifIdTable2app_space, txSpace);
 }
 
 void toe_top(	// Data & Memory Interface
@@ -1120,6 +1155,7 @@ void toe_top(	// Data & Memory Interface
 			stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&						rxDataRsp,
 			stream<openStatus>&						openConnRsp,
 			stream<appTxRsp>&					txDataRsp,
+			stream<appTxSpace>&					txSpace,
 #if RX_DDR_BYPASS
 			// Data counts for external FIFO
 			ap_uint<16>						axis_data_count,
@@ -1200,6 +1236,8 @@ void toe_top(	// Data & Memory Interface
 	#pragma HLS aggregate variable=openConnRsp compact=bit
 	#pragma HLS aggregate variable=txDataReqMeta compact=bit
 	#pragma HLS aggregate variable=txDataRsp compact=bit
+	#pragma HLS INTERFACE axis register port=txSpace name=m_axis_tx_space
+	#pragma HLS aggregate variable=txSpace compact=bit
 
 #if RX_DDR_BYPASS
 	#pragma HLS INTERFACE ap_none register port=axis_data_count
@@ -1286,6 +1324,7 @@ void toe_top(	// Data & Memory Interface
 					rxDataRsp_internal,
 					openConnRsp,
 					txDataRsp,
+					txSpace,
 #if (RX_DDR_BYPASS)
 					axis_data_count,
 					axis_max_data_count,

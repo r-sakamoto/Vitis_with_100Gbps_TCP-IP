@@ -124,6 +124,7 @@ module tb_toe_top;
   reg  [63:0] txdata_tdata; reg [7:0] txdata_tkeep, txdata_tstrb; reg txdata_tlast;
   reg         txdata_tvalid; wire txdata_tready;
   wire [63:0] txrsp_tdata; wire txrsp_tvalid; reg txrsp_tready;
+  wire [87:0] txspace_tdata; wire txspace_tvalid; reg txspace_tready;   // NetRV patch 0005
   wire [15:0] regSessionCount; wire regSessionCount_ap_vld;
 
   //---------------------------------------------------------------------------
@@ -179,6 +180,7 @@ module tb_toe_top;
     .s_axis_tx_data_req_TSTRB(txdata_tstrb), .s_axis_tx_data_req_TLAST(txdata_tlast),
     .s_axis_tx_data_req_TVALID(txdata_tvalid), .s_axis_tx_data_req_TREADY(txdata_tready),
     .m_axis_tx_data_rsp_TDATA(txrsp_tdata), .m_axis_tx_data_rsp_TVALID(txrsp_tvalid), .m_axis_tx_data_rsp_TREADY(txrsp_tready),
+    .m_axis_tx_space_TDATA(txspace_tdata), .m_axis_tx_space_TVALID(txspace_tvalid), .m_axis_tx_space_TREADY(txspace_tready),
     .myIpAddress({ip_to_le(IF_IP[3]), ip_to_le(IF_IP[2]), ip_to_le(IF_IP[1]), ip_to_le(IF_IP[0])}),
     .regSessionCount(regSessionCount), .regSessionCount_ap_vld(regSessionCount_ap_vld)
   );
@@ -532,11 +534,20 @@ module tb_toe_top;
   } txrsp_t;
   txrsp_t txrsp_q[$];
 
+  // TX space notifications (patch 0005): {init, window, ackd, sessionID}
+  typedef struct packed {
+    bit [15:0] sessionID;
+    bit [31:0] ackd;
+    bit [31:0] window;
+    bit        init;
+  } txspace_t;
+  txspace_t txspace_q[$];
+
   bit [15:0] rxmeta_q[$];
   bit        listen_rsp_q[$];
 
   initial begin
-    notif_tready <= 1; open_rsp_tready <= 1; txrsp_tready <= 1;
+    notif_tready <= 1; open_rsp_tready <= 1; txrsp_tready <= 1; txspace_tready <= 1;
     rxrsp_meta_tready <= 1; listen_rsp_tready <= 1;
   end
 
@@ -573,6 +584,18 @@ module tb_toe_top;
         t.remaining_space = txrsp_tdata[61:32];
         t.error           = txrsp_tdata[63:62];
         txrsp_q.push_back(t);
+      end
+      if (txspace_tvalid && txspace_tready) begin
+        txspace_t t;
+        t.sessionID = txspace_tdata[15:0];
+        t.ackd      = txspace_tdata[47:16];
+        t.window    = txspace_tdata[79:48];
+        t.init      = txspace_tdata[80];
+        txspace_q.push_back(t);
+        if (tb_if_strict && sid_if(t.sessionID) != tb_ifid)
+          tb_error($sformatf("txSpace carries interface %0d, expected %0d", sid_if(t.sessionID), tb_ifid));
+        tb_info($sformatf("APP tx space: sid=%0d ackd=%0d window=%0d init=%0d",
+                          t.sessionID, t.ackd, t.window, t.init));
       end
       if (rxrsp_meta_tvalid && rxrsp_meta_tready) begin
         rxmeta_q.push_back(rxrsp_meta_tdata);
@@ -1246,7 +1269,7 @@ module tb_toe_top;
     repeat (100) @(posedge ap_clk);
     cam.delete();
     notif_q.delete(); listen_rsp_q.delete(); net_pkts.delete();
-    txrsp_q.delete(); rxmeta_q.delete(); openrsp_q.delete();
+    txrsp_q.delete(); rxmeta_q.delete(); openrsp_q.delete(); txspace_q.delete();
     ap_rst_n = 1;
     repeat (TOE_CLEAR_CYCLES) @(posedge ap_clk);
   endtask
@@ -1327,6 +1350,93 @@ module tb_toe_top;
       end
     peer_ack += 100;
     peer_send_seg(F_ACK, no_bytes());
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+  // NetRV patch 0005: the TX space notifications. Connection setup gives an init notification
+  // (ackd = first byte position the application writes = ISS + 1) and the handshake ACK the
+  // first window (initial congestion window + 1 MSS, below the peer's); every ACK then gives ackd and
+  // min(congestion window, peer window); a zero window is reported and the write refused.
+  // Positions are compared on their low 16 bits (the TOE gives them modulo its buffer size).
+  // The SYN in LISTEN also gives one (ackd 0, not init) before the init notification: the TOE's
+  // own table takes it and the init overwrites it.
+  // index of the last notification with this init flag and ackd (low 16 bits), -1 if none
+  // (xelab 2022.1 crashes on a part-select of a queue element's struct member: copy it first)
+  function automatic int find_space(input bit want_init, input bit [15:0] ackd_lo);
+    bit [31:0] a;
+    for (int i = txspace_q.size() - 1; i >= 0; i--) begin
+      a = txspace_q[i].ackd;
+      if (txspace_q[i].init == want_init && a[15:0] == ackd_lo)
+        return i;
+    end
+    return -1;
+  endfunction
+
+  task automatic test_tx_space();
+    bytes_t p, pay;
+    bit ok;
+    txrsp_t rsp;
+    bit [31:0] sp_win;
+    bit [15:0] sid;
+    int k;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80) accepted");
+    do_passive_handshake(16'd80, 16'd41030, 32'h1000_0000);
+    if (err_count) return;
+    repeat (3000) @(posedge ap_clk);
+    k = find_space(1, peer_ack[15:0]);
+    tb_check(k >= 0, $sformatf("init notification with ackd = ISS + 1 (%0d)", peer_ack[15:0]));
+    if (err_count) return;
+    sid = txspace_q[k].sessionID;
+    k = find_space(0, peer_ack[15:0]);
+    ok = k >= 0 && txspace_q[k].sessionID == sid;
+    sp_win = ok ? txspace_q[k].window : 32'hFFFF_FFFF;
+    tb_check(ok, "notification for the handshake ACK");
+    // initial window 14600, grown by one MSS by the handshake ACK (slow start)
+    tb_check(sp_win == 14600 + 1460, $sformatf("first window %0d = initial congestion window 14600 + 1 MSS", sp_win));
+    if (err_count) return;
+
+    // 1000 bytes out, ACKed with a window of 250 << 2
+    txspace_q.delete();
+    pay = gen_payload(1000, 8'h31);
+    app_send(sid, pay, rsp);
+    tb_check(rsp.error == 0, $sformatf("app_send error=%0d", rsp.error));
+    expect_flags(F_ACK, "data segment", p, 300000, 1);
+    if (err_count) return;
+    peer_ack += 1000;
+    peer_win = 16'd250;
+    peer_send_seg(F_ACK, no_bytes());
+    repeat (3000) @(posedge ap_clk);
+    k = find_space(0, peer_ack[15:0]);
+    ok = k >= 0 && txspace_q[k].sessionID == sid;
+    sp_win = ok ? txspace_q[k].window : 32'hFFFF_FFFF;
+    tb_check(ok, "notification for the data ACK");
+    tb_check(sp_win == 1000, $sformatf("window %0d = peer window 1000", sp_win));
+
+    // zero window: reported, a write is refused
+    txspace_q.delete();
+    peer_win = 16'd0;
+    peer_send_seg(F_ACK, no_bytes());
+    repeat (3000) @(posedge ap_clk);
+    k = find_space(0, peer_ack[15:0]);
+    ok = k >= 0 && txspace_q[k].sessionID == sid;
+    sp_win = ok ? txspace_q[k].window : 32'hFFFF_FFFF;
+    tb_check(ok && sp_win == 0, $sformatf("zero window reported (%0d, window %0d)", ok, sp_win));
+    app_send(sid, gen_payload(8, 8'h51), rsp);
+    tb_check(rsp.error == 2, $sformatf("write refused in a zero window (error %0d)", rsp.error));
+
+    // window opens again
+    txspace_q.delete();
+    peer_win = 16'hFFFF;
+    peer_send_seg(F_ACK, no_bytes());
+    repeat (3000) @(posedge ap_clk);
+    k = find_space(0, peer_ack[15:0]);
+    ok = k >= 0 && txspace_q[k].sessionID == sid;
+    sp_win = ok ? txspace_q[k].window : 32'hFFFF_FFFF;
+    tb_check(ok && sp_win != 0, $sformatf("window open again (%0d, window %0d)", ok, sp_win));
+    app_send(sid, gen_payload(8, 8'h52), rsp);
+    tb_check(rsp.error == 0, $sformatf("write accepted after the window opens (error %0d)", rsp.error));
     repeat (2000) @(posedge ap_clk);
   endtask
 
@@ -5926,6 +6036,7 @@ module tb_toe_top;
       "sack_selective_rtx": test_sack_selective_rtx();
       "half_close"     : test_half_close();
       "soft_reset"     : test_soft_reset();
+      "tx_space"       : test_tx_space();
 `ifdef NO_RX_BYPASS
       "rx_ooo_overlap" : test_rx_ooo_overlap();
       "big_gap_fill"   : test_big_gap_fill();

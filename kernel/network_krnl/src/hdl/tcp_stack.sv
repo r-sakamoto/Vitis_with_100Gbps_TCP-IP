@@ -319,6 +319,10 @@ toe_ip toe_inst (
 .m_axis_tx_data_rsp_TVALID(m_axis_tx_status.valid),
 .m_axis_tx_data_rsp_TREADY(m_axis_tx_status.ready),
 .m_axis_tx_data_rsp_TDATA(m_axis_tx_status.data),
+// TX space notifications (send credits): not used by this kernel, always taken
+.m_axis_tx_space_TVALID(),
+.m_axis_tx_space_TREADY(1'b1),
+.m_axis_tx_space_TDATA(),
 
 .myIpAddress(local_ip_address),
 .regSessionCount(session_count_data),
@@ -447,6 +451,10 @@ toe_ip toe_inst (
 .m_axis_tx_data_rsp_TVALID(m_axis_tx_status.valid),
 .m_axis_tx_data_rsp_TREADY(m_axis_tx_status.ready),
 .m_axis_tx_data_rsp_TDATA(m_axis_tx_status.data),
+// TX space notifications (send credits): not used by this kernel, always taken
+.m_axis_tx_space_TVALID(),
+.m_axis_tx_space_TREADY(1'b1),
+.m_axis_tx_space_TDATA(),
 
 .myIpAddress(local_ip_address),
 .regSessionCount(session_count_data),

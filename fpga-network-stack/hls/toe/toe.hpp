@@ -44,7 +44,7 @@ const uint16_t TCP_PROTOCOL = 0x06;
  * Towards the application the interface ID travels in the upper IF_ID_BITS
  * of every 16 bit session ID field:
  *     sessionID[15:14] = interface ID, sessionID[13:0] = session
- *  - outputs (notification, rxDataRspMeta, openConnRsp): set by the core to
+ *  - outputs (notification, rxDataRspMeta, openConnRsp, txSpace): set by the core to
  *    the interface the session belongs to
  *  - inputs (rxDataReq, txDataReqMeta, closeConnReq): may carry it, the core
  *    only uses sessionID[13:0]; txDataRsp echoes the session ID as given
@@ -201,6 +201,24 @@ struct appTxRsp
 		:sessionID(id), length(len), remaining_space(rem_space), error(err) {}
 };
 
+/* Send space of a session, for application-side credits. Given whenever the
+ * TX application table takes an ACK update from tx_sar_table: when the connection is set up
+ * (init = 1: ackd is then the first byte position the application writes) and for every ACK
+ * the rx engine processes (ackd = first unacknowledged byte, window = min(congestion window,
+ * peer window); TCP_NODELAY refuses a write beyond ackd + window). Positions are TX buffer
+ * positions modulo 2^WINDOW_BITS, the buffer allows ackd + BUFFER_SIZE - 1. Lossy: a
+ * notification is dropped when the application does not take it; each one is complete. */
+struct appTxSpace
+{
+	ap_uint<16>	sessionID;
+	ap_uint<32>	ackd;
+	ap_uint<32>	window;
+	ap_uint<1>	init;
+	appTxSpace() {}
+	appTxSpace(ap_uint<16> id, ap_uint<32> ackd, ap_uint<32> win, ap_uint<1> init)
+		:sessionID(id), ackd(ackd), window(win), init(init) {}
+};
+
 
 template <int WIDTH>
 void toe(	// Data & Memory Interface
@@ -241,6 +259,7 @@ void toe(	// Data & Memory Interface
 			hls::stream<net_axis<WIDTH> >&						rxDataRsp,
 			hls::stream<openStatus>&						openConnRsp,
 			hls::stream<appTxRsp>&						txDataRsp,
+			hls::stream<appTxSpace>&					txSpace,
 			//IP Address Input
 			ap_uint<32*NUM_INTERFACES>				myIpAddress,
 			//statistic

@@ -603,6 +603,7 @@ int main(int argc, char *argv[]) {
 	stream<net_axis<DATA_WIDTH> >						rxDataRsp("rxDataRsp");
 	stream<openStatus>					openConnRsp("openConnRsp");
 	stream<appTxRsp>					txDataRsp("txDataRsp");
+	stream<appTxSpace>					txSpace("txSpace");
 	ap_uint<16>							regSessionCount;
 	//ap_uint<16>							relSessionCount;
 	stream<net_axis<64> >						ipRxData64;
@@ -824,7 +825,7 @@ int main(int argc, char *argv[]) {
 			sessionLookup_req, sessionUpdate_req, listenPortReq, rxDataReq, openConnReq, closeConnReq, txDataReqMeta, txDataReq,
 			//listenPortRsp, notification, rxDataRspMeta, rxDataRsp, openConnRsp, txDataRsp);
 			//relSessionCount, regSessionCount);
-			listenPortRsp, notification, rxDataRspMeta, rxDataRsp, openConnRsp, txDataRsp, 0x01010101, /*relSessionCount,*/ regSessionCount);
+			listenPortRsp, notification, rxDataRspMeta, rxDataRsp, openConnRsp, txDataRsp, txSpace, 0x01010101, /*relSessionCount,*/ regSessionCount);
 
 		//TODO use actual iperf
 		convertStreamWidth<DATA_WIDTH, 22>(rxDataRsp, rxDataRsp64);

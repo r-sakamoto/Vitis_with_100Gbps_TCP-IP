@@ -65,6 +65,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
+					stream<appTxSpace>&				txApp2app_space,
 
 					stream<openStatus>&				appOpenConnRsp,
 					stream<txAppLookupQuery>&				txApp2sLookup_req,
