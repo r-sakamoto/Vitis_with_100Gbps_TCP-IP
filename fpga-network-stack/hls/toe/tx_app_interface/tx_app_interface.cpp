@@ -140,7 +140,8 @@ void txAppStatusHandler(stream<mmStatus>&				txBufferWriteStatus,
 
 void tx_app_table(	stream<txSarAckPush>&		txSar2txApp_ack_push,
 					stream<txAppTxSarQuery>&	txApp_upd_req,
-					stream<txAppTxSarReply>&	txApp_upd_rsp)
+					stream<txAppTxSarReply>&	txApp_upd_rsp,
+					stream<appTxSpace>&			txApp2app_space)
 {
 #pragma HLS PIPELINE II=1
 
@@ -155,6 +156,12 @@ void tx_app_table(	stream<txSarAckPush>&		txSar2txApp_ack_push,
 	if (!txSar2txApp_ack_push.empty())
 	{
 		txSar2txApp_ack_push.read(ackPush);
+		// tell the application (dropped when it does not take it)
+#if (TCP_NODELAY)
+		txApp2app_space.write_nb(appTxSpace(ackPush.sessionID, ackPush.ackd, ackPush.min_window, ackPush.init));
+#else
+		txApp2app_space.write_nb(appTxSpace(ackPush.sessionID, ackPush.ackd, BUFFER_SIZE - 1, ackPush.init));
+#endif
 		if (ackPush.init)
 		{
 			// At init this is actually not_ackd
@@ -215,6 +222,7 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
+					stream<appTxSpace>&				txApp2app_space,
 
 					stream<openStatus>&				appOpenConnRsp,
 					stream<fourTuple>&				txApp2sLookup_req,
@@ -305,7 +313,8 @@ void tx_app_interface(	stream<appTxMeta>&			appTxDataReqMetadata,
 	// TX App Meta Table
 	tx_app_table(	txSar2txApp_ack_push,
 					txApp2txSar_upd_req,
-					txSar2txApp_upd_rsp);
+					txSar2txApp_upd_rsp,
+					txApp2app_space);
 }
 
 template void tx_app_interface<DATA_WIDTH>(	stream<appTxMeta>&			appTxDataReqMetadata,
@@ -330,6 +339,7 @@ template void tx_app_interface<DATA_WIDTH>(	stream<appTxMeta>&			appTxDataReqMet
 					stream<ap_uint<16> >&				txApp2txEng_wrDone, // NetRV patch 0003
 #endif
 					stream<txAppTxSarPush>&			txApp2txSar_push,
+					stream<appTxSpace>&				txApp2app_space,
 
 					stream<openStatus>&				appOpenConnRsp,
 					stream<fourTuple>&				txApp2sLookup_req,
