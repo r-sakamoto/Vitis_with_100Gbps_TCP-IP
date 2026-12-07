@@ -15,8 +15,16 @@ module tb_ip_arp;
   always #(CLK_PERIOD/2) ap_clk = ~ap_clk;
 
   // addresses: byte 0 is the first byte on the wire
-  localparam bit [47:0] MY_MAC  = 48'h02_00_00_00_00_02;
-  localparam bit [31:0] MY_IP   = {8'd10, 8'd0, 8'd0, 8'd2};
+  // The core with several local interfaces (define MULTI_IF) has interface i at 10.0.0.(2+i)
+  // with MAC 02:00:00:00:00:(02+i); the tests use interface TB_IFID (default 0).
+`ifndef TB_IFID
+  `define TB_IFID 0
+`endif
+  localparam int IFID = `TB_IFID;
+  function automatic bit [47:0] if_mac(input int i); return 48'h02_00_00_00_00_02 + i; endfunction
+  function automatic bit [31:0] if_ip(input int i);  return {8'd10, 8'd0, 8'd0, 8'd2} + i; endfunction
+  localparam bit [47:0] MY_MAC  = 48'h02_00_00_00_00_02 + IFID;
+  localparam bit [31:0] MY_IP   = {8'd10, 8'd0, 8'd0, 8'd2} + IFID;
   localparam bit [31:0] GW_IP   = {8'd10, 8'd0, 8'd0, 8'd254};
   localparam bit [31:0] MASK    = 32'hFFFF_FF00;
   function automatic bit [31:0] le32(input bit [31:0] v); return {v[7:0], v[15:8], v[23:16], v[31:24]}; endfunction
@@ -31,7 +39,16 @@ module tb_ip_arp;
   wire [511:0] arp_tx_tdata; wire [63:0] arp_tx_tkeep; wire arp_tx_tlast, arp_tx_tvalid;
   wire [511:0] ip_tx_tdata;  wire [63:0] ip_tx_tkeep;  wire ip_tx_tlast, ip_tx_tvalid;
   wire [511:0] tcp_tdata;    wire [63:0] tcp_tkeep;    wire tcp_tlast, tcp_tvalid;
-  wire [31:0] lup_req_tdata; wire lup_req_tvalid, lup_req_tready;
+`ifdef MULTI_IF
+  localparam LUPW = 40;   // {interface, address}
+  wire [127:0] my_ips  = {le32(if_ip(3)), le32(if_ip(2)), le32(if_ip(1)), le32(if_ip(0))};
+  wire [191:0] my_macs = {le48(if_mac(3)), le48(if_mac(2)), le48(if_mac(1)), le48(if_mac(0))};
+`else
+  localparam LUPW = 32;
+  wire [31:0] my_ips  = le32(MY_IP);
+  wire [47:0] my_macs = le48(MY_MAC);
+`endif
+  wire [LUPW-1:0] lup_req_tdata; wire lup_req_tvalid, lup_req_tready;
   wire [55:0] lup_rsp_tdata; wire lup_rsp_tvalid, lup_rsp_tready;
 
   ip_handler_top ip_handler_inst (
@@ -47,7 +64,7 @@ module tb_ip_arp;
     .m_axis_ipv6udp_TDATA(), .m_axis_ipv6udp_TKEEP(), .m_axis_ipv6udp_TSTRB(), .m_axis_ipv6udp_TLAST(), .m_axis_ipv6udp_TVALID(), .m_axis_ipv6udp_TREADY(1'b1),
     .m_axis_udp_TDATA(), .m_axis_udp_TKEEP(), .m_axis_udp_TSTRB(), .m_axis_udp_TLAST(), .m_axis_udp_TVALID(), .m_axis_udp_TREADY(1'b1),
     .m_axis_roce_TDATA(), .m_axis_roce_TKEEP(), .m_axis_roce_TSTRB(), .m_axis_roce_TLAST(), .m_axis_roce_TVALID(), .m_axis_roce_TREADY(1'b1),
-    .myIpAddress(le32(MY_IP))
+    .myIpAddress(my_ips)
   );
 
   arp_server_subnet_top arp_inst (
@@ -60,7 +77,7 @@ module tb_ip_arp;
     .m_axis_arp_lookup_reply_TDATA(lup_rsp_tdata), .m_axis_arp_lookup_reply_TVALID(lup_rsp_tvalid), .m_axis_arp_lookup_reply_TREADY(lup_rsp_tready),
     .s_axis_host_arp_lookup_request_TDATA(32'd0), .s_axis_host_arp_lookup_request_TVALID(1'b0), .s_axis_host_arp_lookup_request_TREADY(),
     .m_axis_host_arp_lookup_reply_TDATA(), .m_axis_host_arp_lookup_reply_TVALID(), .m_axis_host_arp_lookup_reply_TREADY(1'b1),
-    .myMacAddress(le48(MY_MAC)), .myIpAddress(le32(MY_IP)),
+    .myMacAddress(my_macs), .myIpAddress(my_ips),
     .regRequestCount(), .regRequestCount_ap_vld(), .regReplyCount(), .regReplyCount_ap_vld()
   );
 
@@ -72,7 +89,10 @@ module tb_ip_arp;
     .m_axis_ip_TVALID(ip_tx_tvalid), .m_axis_ip_TREADY(1'b1),
     .m_axis_arp_lookup_request_TDATA(lup_req_tdata), .m_axis_arp_lookup_request_TVALID(lup_req_tvalid), .m_axis_arp_lookup_request_TREADY(lup_req_tready),
     .s_axis_arp_lookup_reply_TDATA(lup_rsp_tdata), .s_axis_arp_lookup_reply_TVALID(lup_rsp_tvalid), .s_axis_arp_lookup_reply_TREADY(lup_rsp_tready),
-    .myMacAddress(le48(MY_MAC)), .regSubNetMask(le32(MASK)), .regDefaultGateway(le32(GW_IP))
+`ifdef MULTI_IF
+    .myIpAddress(my_ips),
+`endif
+    .myMacAddress(my_macs), .regSubNetMask(le32(MASK)), .regDefaultGateway(le32(GW_IP))
   );
 
   //---------------------------------------------------------------------------
@@ -223,7 +243,7 @@ module tb_ip_arp;
 
   //---------------------------------------------------------------------------
   // tests
-  localparam bit [7:0] A = 1, B = 5, C = 9;
+  localparam bit [7:0] A = 1, B = 7, C = 9;
   longint t0, t1;
 
   task automatic test_learn_request();
