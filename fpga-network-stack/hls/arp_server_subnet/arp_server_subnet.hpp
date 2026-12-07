@@ -38,14 +38,29 @@ const uint16_t 		ARP_OP_REQUEST	= 0x0100;
 const uint16_t 		ARP_OP_REPLY 	= 0x0200;
 const ap_uint<48> BROADCAST_MAC	= 0xFFFFFFFFFFFF;	// Broadcast MAC Address
 
+/*
+ * A lookup of mac_ip_encode that misses is held while the ARP request is out:
+ * the packet is sent when the reply comes within this time and dropped when
+ * it does not. The table then remembers the address as failed, and further
+ * packets to it are dropped at once (each still sends an ARP request) until
+ * the address is resolved, so that an address nobody answers for does not
+ * hold up the other traffic again and again.
+ * In iterations of arp_table (2 clock cycles each): 0.84 ms at 3.2 ns (100G),
+ * 1.7 ms at 6.4 ns (10G).
+ */
+const unsigned ARP_MISS_WAIT = 131072;
+
 struct arpTableEntry
 {
 	ap_uint<32> ipAddress;
 	ap_uint<48> macAddress;
 	bool		valid;
+	bool		failed; // no reply to the last ARP request a packet waited for
 	arpTableEntry() {}
 	arpTableEntry(ap_uint<32> protoAdd, ap_uint<48> hwAdd, bool valid)
-		:ipAddress(protoAdd), macAddress(hwAdd), valid(valid) {}
+		:ipAddress(protoAdd), macAddress(hwAdd), valid(valid), failed(false) {}
+	arpTableEntry(ap_uint<32> protoAdd, ap_uint<48> hwAdd, bool valid, bool failed)
+		:ipAddress(protoAdd), macAddress(hwAdd), valid(valid), failed(failed) {}
 };
 
 struct arpTableReply

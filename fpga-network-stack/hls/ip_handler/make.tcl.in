@@ -17,6 +17,10 @@ add_files -tb ${CMAKE_CURRENT_SOURCE_DIR}/test_ip_handler.cpp
 
 #config_rtl -disable_start_propagation
 
+# reset the state variables as well: after a reset in the middle of a frame the
+# processes of the core have to agree again on where a frame starts
+config_rtl -reset state
+
 #Check which command
 set command [lindex $argv 2]
 

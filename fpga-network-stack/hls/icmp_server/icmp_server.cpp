@@ -170,7 +170,7 @@ void udpPortUnreachable(stream<net_axis<64> > &udpIn, stream<net_axis<64> > &ttl
 						stream<ap_uint<64> > &udpPort2addIpHeader_header, stream<ap_uint<16> > &udpPort2insertChecksum_value) {
 	#pragma HLS INLINE off
 	#pragma HLS pipeline II=1
-	static enum uState{UDP_IDLE, UDP_IP, UDP_STREAM, UDP_CS} udpState;
+	static enum uState{UDP_IDLE, UDP_IP, UDP_STREAM, UDP_CS} udpState = UDP_IDLE;
 	static ap_uint<20> 	udpChecksum 	= 0;
 	static ap_uint<3>	ipWordCounter	= 0;
 	static ap_uint<1>	streamSource	= 0; // 0 is UDP, 1 is IP Handler (Destination unreachable & TTL exceeded respectively)
@@ -243,7 +243,7 @@ void udpAddIpHeader(stream<net_axis<64> > &udpPort2addIpHeader_data, stream<ap_u
 	#pragma HLS INLINE off
 #pragma HLS pipeline II=1
 
-	static enum aState{AIP_IDLE, AIP_IP, AIP_MERGE, AIP_STREAM, AIP_RESIDUE} addIpState;
+	static enum aState{AIP_IDLE, AIP_IP, AIP_MERGE, AIP_STREAM, AIP_RESIDUE} addIpState = AIP_IDLE;
 	static net_axis<64> tempWord 	= {0, 0, 0};
 	static ap_int<32> sourceIP	= 0;
 	
