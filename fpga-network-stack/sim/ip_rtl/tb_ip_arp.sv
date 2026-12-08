@@ -1,14 +1,24 @@
-// RTL test of the IP layer cores around ARP (512 bit data path):
+// RTL test of the IP layer cores around ARP (512 bit data path, or 64 bit with define TB_W=64):
 //   ip_handler -> arp_server_subnet <-> mac_ip_encode
 // wired as in network_krnl. Tests (plusarg TESTNAME, default all):
+//   ip_packets    : IP packets of each length in both directions, dropped and short frames
 //   learn_request : the sender of an ARP request to us is learned
 //   miss_wait     : a packet whose address is not known waits for the ARP reply
+//   miss_backlog  : packets behind a waiting one stall the input and leave after the reply
 //   miss_timeout  : no reply: dropped after the wait, later ones at once
 //   gateway       : address outside the subnet is resolved through the gateway
 //   reset_sweep   : reset in the middle of a frame, at each of a range of cycles
 `timescale 1ns/1ps
 module tb_ip_arp;
-  localparam CLK_PERIOD = 3.2;
+`ifndef TB_W
+  `define TB_W 512
+`endif
+  localparam int W = `TB_W;       // data path width
+  localparam int BPW = W / 8;     // bytes in a word
+  localparam CLK_PERIOD = (W == 512) ? 3.2 : 6.4;
+  // reset test: the rest of the interrupted frames is sent from this word on, number of reset positions
+  localparam int REST_WORD = (W == 512) ? 9 : 72;
+  localparam int RESET_POSITIONS = (W == 512) ? 60 : 200;
   typedef byte unsigned bytes_t[$];
 
   reg ap_clk = 0, ap_rst_n = 0;
@@ -33,12 +43,12 @@ module tb_ip_arp;
   endfunction
 
   // streams
-  reg  [511:0] raw_tdata = 0; reg [63:0] raw_tkeep = 0; reg raw_tlast = 0; reg raw_tvalid = 0; wire raw_tready;
-  reg  [511:0] tx_tdata = 0;  reg [63:0] tx_tkeep = 0;  reg tx_tlast = 0;  reg tx_tvalid = 0;  wire tx_tready;
-  wire [511:0] arp_rx_tdata; wire [63:0] arp_rx_tkeep; wire arp_rx_tlast, arp_rx_tvalid, arp_rx_tready;
-  wire [511:0] arp_tx_tdata; wire [63:0] arp_tx_tkeep; wire arp_tx_tlast, arp_tx_tvalid;
-  wire [511:0] ip_tx_tdata;  wire [63:0] ip_tx_tkeep;  wire ip_tx_tlast, ip_tx_tvalid;
-  wire [511:0] tcp_tdata;    wire [63:0] tcp_tkeep;    wire tcp_tlast, tcp_tvalid;
+  reg  [W-1:0] raw_tdata = 0; reg [BPW-1:0] raw_tkeep = 0; reg raw_tlast = 0; reg raw_tvalid = 0; wire raw_tready;
+  reg  [W-1:0] tx_tdata = 0;  reg [BPW-1:0] tx_tkeep = 0;  reg tx_tlast = 0;  reg tx_tvalid = 0;  wire tx_tready;
+  wire [W-1:0] arp_rx_tdata; wire [BPW-1:0] arp_rx_tkeep; wire arp_rx_tlast, arp_rx_tvalid, arp_rx_tready;
+  wire [W-1:0] arp_tx_tdata; wire [BPW-1:0] arp_tx_tkeep; wire arp_tx_tlast, arp_tx_tvalid;
+  wire [W-1:0] ip_tx_tdata;  wire [BPW-1:0] ip_tx_tkeep;  wire ip_tx_tlast, ip_tx_tvalid;
+  wire [W-1:0] tcp_tdata;    wire [BPW-1:0] tcp_tkeep;    wire tcp_tlast, tcp_tvalid;
 `ifdef MULTI_IF
   localparam LUPW = 40;   // {interface, address}
   wire [127:0] my_ips  = {le32(if_ip(3)), le32(if_ip(2)), le32(if_ip(1)), le32(if_ip(0))};
@@ -110,9 +120,9 @@ module tb_ip_arp;
   typedef struct { bytes_t b; longint t; } frame_t;
   frame_t arp_q[$], ip_q[$], tcp_q[$];
   bytes_t arp_acc, ip_acc, tcp_acc;
-  task automatic collect(input bit [511:0] d, input bit [63:0] k, input bit last, ref bytes_t acc, ref frame_t q[$]);
+  task automatic collect(input bit [W-1:0] d, input bit [BPW-1:0] k, input bit last, ref bytes_t acc, ref frame_t q[$]);
     frame_t f;
-    for (int i = 0; i < 64; i++) if (k[i]) acc.push_back(d[i*8 +: 8]);
+    for (int i = 0; i < BPW; i++) if (k[i]) acc.push_back(d[i*8 +: 8]);
     if (last) begin f.b = acc; f.t = cycle; q.push_back(f); acc.delete(); end
   endtask
   always @(posedge ap_clk) begin
@@ -144,35 +154,50 @@ module tb_ip_arp;
   endfunction
 
   // IPv4 packet with a TCP protocol number and a payload of len bytes of value seed, seed+1, ...
-  function automatic bytes_t make_ip(input bit [31:0] sip, input bit [31:0] dip, input int len, input bit [7:0] seed, input bit with_csum);
+  // ihl: header length in 32 bit words, more than 5 adds options (NOP)
+  function automatic bytes_t make_ip(input bit [31:0] sip, input bit [31:0] dip, input int len, input bit [7:0] seed, input bit with_csum,
+                                     input int ihl = 5);
     bytes_t b; bit [31:0] sum = 0; bit [15:0] cs;
-    b.push_back(8'h45); b.push_back(0); push_be(b, 16'(20 + len), 2);
+    b.push_back(8'h40 + ihl); b.push_back(0); push_be(b, 16'(ihl*4 + len), 2);
     push_be(b, 16'h1234, 2); push_be(b, 16'h4000, 2); b.push_back(64); b.push_back(6); push_be(b, 16'h0, 2);
     push_be(b, sip, 4); push_be(b, dip, 4);
+    for (int i = 20; i < ihl*4; i++) b.push_back(8'h01);
     if (with_csum) begin
-      for (int i = 0; i < 20; i += 2) sum += {b[i], b[i+1]};
+      for (int i = 0; i < ihl*4; i += 2) sum += {b[i], b[i+1]};
       sum = (sum & 16'hFFFF) + (sum >> 16); sum = (sum & 16'hFFFF) + (sum >> 16);
       cs = ~sum[15:0]; b[10] = cs[15:8]; b[11] = cs[7:0];
     end
     for (int i = 0; i < len; i++) b.push_back(seed + i);
     return b;
   endfunction
-  function automatic bytes_t eth_wrap(input bit [47:0] dmac, input bit [47:0] smac, input bytes_t ip);
+  // pad: fill up to the minimum frame size as the sender does
+  function automatic bytes_t eth_wrap(input bit [47:0] dmac, input bit [47:0] smac, input bytes_t ip, input bit pad = 0);
     bytes_t b;
     push_be(b, dmac, 6); push_be(b, smac, 6); push_be(b, 16'h0800, 2);
     foreach (ip[i]) b.push_back(ip[i]);
+    if (pad) while (b.size() < 60) b.push_back(0);
     return b;
+  endfunction
+  // the sum of the IP header of a frame with its checksum is ffff
+  function automatic bit ip_csum_ok(input bytes_t f);
+    bit [31:0] sum = 0; int n;
+    if (f.size() < 34) return 0;
+    n = f[14][3:0] * 4;
+    if (f.size() < 14 + n) return 0;
+    for (int i = 0; i < n; i += 2) sum += {f[14 + i], f[15 + i]};
+    sum = (sum & 16'hFFFF) + (sum >> 16); sum = (sum & 16'hFFFF) + (sum >> 16);
+    return sum[15:0] == 16'hFFFF;
   endfunction
 
   // drivers. first..last word index of the frame to send (for the split frames of the reset test);
   // a reset aborts the frame
   task automatic drive(input bit is_tx, input bytes_t b, input int first = 0, input int lastw = -1);
-    int nw = (b.size() + 63) / 64;
-    bit [511:0] d; bit [63:0] k;
+    int nw = (b.size() + BPW - 1) / BPW;
+    bit [W-1:0] d; bit [BPW-1:0] k;
     if (lastw < 0) lastw = nw - 1;
     for (int w = first; w <= lastw; w++) begin
       d = 0; k = 0;
-      for (int i = 0; i < 64; i++) if (w*64 + i < b.size()) begin d[i*8 +: 8] = b[w*64 + i]; k[i] = 1; end
+      for (int i = 0; i < BPW; i++) if (w*BPW + i < b.size()) begin d[i*8 +: 8] = b[w*BPW + i]; k[i] = 1; end
       if (is_tx) begin tx_tdata <= d; tx_tkeep <= k; tx_tlast <= (w == nw - 1); tx_tvalid <= 1; end
       else       begin raw_tdata <= d; raw_tkeep <= k; raw_tlast <= (w == nw - 1); raw_tvalid <= 1; end
       do begin
@@ -224,8 +249,9 @@ module tb_ip_arp;
     t = f.t;
     if (f.b.size() != p.size() + 14) same = 0;
     else for (int i = 0; i < p.size(); i++) if (i != 10 && i != 11 && f.b[14 + i] != p[i]) same = 0;
-    tb_check(get_be(f.b, 0, 6) == dmac && get_be(f.b, 6, 6) == MY_MAC && get_be(f.b, 12, 2) == 16'h0800 && same,
-             $sformatf("%s: IP frame to %012h, %0d bytes, content %s", what, get_be(f.b, 0, 6), f.b.size(), same ? "ok" : "WRONG"));
+    tb_check(get_be(f.b, 0, 6) == dmac && get_be(f.b, 6, 6) == MY_MAC && get_be(f.b, 12, 2) == 16'h0800 && same && ip_csum_ok(f.b),
+             $sformatf("%s: IP frame to %012h, %0d bytes, content %s, checksum %s", what, get_be(f.b, 0, 6), f.b.size(),
+                       same ? "ok" : "WRONG", ip_csum_ok(f.b) ? "ok" : "WRONG"));
   endtask
   task automatic expect_tcp(input bytes_t p, input int timeout, input string what);
     bit ok; frame_t f; bit same = 1;
@@ -246,6 +272,54 @@ module tb_ip_arp;
   localparam bit [7:0] A = 1, B = 7, C = 9;
   longint t0, t1;
 
+  // IP packets in both directions: each length (each position of the end in a word),
+  // header with options, what ip_handler has to drop, frames that end inside the headers
+  task automatic test_ip_packets();
+    bytes_t p, f;
+    rx(make_arp(1, peer_mac(A), peer_ip(A), MY_IP));
+    repeat (50) @(posedge ap_clk);
+    for (int len = 0; len <= 150; len += (len < 72 ? 1 : 13)) begin
+      p = make_ip(peer_ip(A), MY_IP, len, 8'hA0 + len, 1);
+      rx(eth_wrap(MY_MAC, peer_mac(A), p, 1));
+      expect_tcp(p, 300, $sformatf("rx, %0d bytes of payload", len));
+      p = make_ip(MY_IP, peer_ip(A), len, 8'h50 + len, 0);
+      tx(p);
+      expect_ip(p, peer_mac(A), 300, $sformatf("tx, %0d bytes of payload", len), t1);
+    end
+    for (int ihl = 6; ihl <= 15; ihl += 3) begin
+      p = make_ip(peer_ip(A), MY_IP, 40, 8'hC0, 1, ihl);
+      rx(eth_wrap(MY_MAC, peer_mac(A), p, 1));
+      expect_tcp(p, 300, $sformatf("rx, header of %0d words", ihl));
+      p = make_ip(MY_IP, peer_ip(A), 40, 8'hC8, 0, ihl);
+      tx(p);
+      expect_ip(p, peer_mac(A), 300, $sformatf("tx, header of %0d words", ihl), t1);
+    end
+    // dropped: wrong checksum, another destination, back to back with good packets
+    p = make_ip(peer_ip(A), MY_IP, 100, 8'hD0, 1);
+    f = eth_wrap(MY_MAC, peer_mac(A), p); f[14 + 10] ^= 8'h01;
+    rx(f);
+    rx(eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), peer_ip(B), 100, 8'hD1, 1)));
+    f = eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), MY_IP, 100, 8'hD2, 1, 7)); f[14 + 22] ^= 8'h10;   // in the options
+    rx(f);
+    rx(eth_wrap(MY_MAC, peer_mac(A), p));
+    expect_tcp(p, 300, "rx, good packet behind three that are dropped");
+    expect_none(tcp_q, 200, "wrong checksum and other destination dropped");
+    // frames that end inside the Ethernet or IP header, and a header that is longer than the packet
+    for (int n = 1; n <= 33; n++) begin
+      f = eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), MY_IP, 0, 0, 1));
+      while (f.size() > n) void'(f.pop_back());
+      rx(f);
+    end
+    f = eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), MY_IP, 0, 0, 1)); f[14] = 8'h4F;
+    rx(f);
+    p = make_ip(peer_ip(A), MY_IP, 64, 8'hE0, 1);
+    rx(eth_wrap(MY_MAC, peer_mac(A), p));
+    expect_tcp(p, 300, "rx, good packet behind short frames");
+    expect_none(tcp_q, 200, "short frames dropped");
+    rx(make_arp(0, peer_mac(B), peer_ip(B), MY_IP));
+    expect_arp(1, peer_mac(B), peer_ip(B), 300, "ARP request behind short frames");
+  endtask
+
   task automatic test_learn_request();
     bytes_t p;
     rx(make_arp(0, peer_mac(A), peer_ip(A), MY_IP));
@@ -262,15 +336,44 @@ module tb_ip_arp;
   task automatic test_miss_wait();
     bytes_t p, p2;
     p = make_ip(MY_IP, peer_ip(B), 700, 8'h20, 0);
-    tx(p);
+    // a held packet that does not fit into the buffer of the core (32 words) stalls its input
+    fork tx(p); join_none
     expect_arp(0, 48'hFFFF_FFFF_FFFF, peer_ip(B), 300, "packet to unknown B");
     expect_none(ip_q, 3000, "packet held while the ARP request is out");
     rx(make_arp(1, peer_mac(B), peer_ip(B), MY_IP));
+    wait fork;
     expect_ip(p, peer_mac(B), 300, "held packet after the reply", t1);
     p2 = make_ip(MY_IP, peer_ip(B), 64, 8'h28, 0);
     tx(p2);
     expect_ip(p2, peer_mac(B), 300, "next packet to B", t1);
     expect_none(arp_q, 100, "no further ARP request for B");
+  endtask
+
+  // More packets behind the held one than the core can buffer (32 words): its input stalls
+  // until the reply comes, then all of them leave.
+  task automatic test_miss_backlog();
+    bytes_t p[4];
+    for (int i = 0; i < 4; i++) p[i] = make_ip(MY_IP, peer_ip(B), 1400, 8'h80 + i, 0);
+    fork begin for (int i = 0; i < 4; i++) tx(p[i]); end join_none
+    expect_arp(0, 48'hFFFF_FFFF_FFFF, peer_ip(B), 300, "packets to unknown B");
+    expect_none(ip_q, 3000, "packets held while the ARP request is out");
+    tb_check(tx_tvalid && !tx_tready, "input of mac_ip_encode stalled");
+    rx(make_arp(1, peer_mac(B), peer_ip(B), MY_IP));
+    // the lookup of the 2nd packet follows the reply at once and has to see the new entry
+    for (int i = 0; i < 4; i++) expect_ip(p[i], peer_mac(B), 1000, $sformatf("held packet %0d after the reply", i), t1);
+    wait fork;
+    expect_none(arp_q, 100, "no further ARP request for B");
+    // lookups around the cycle in which an entry is written
+    for (int d = 0; d < 24; d++) begin
+      bytes_t q;
+      q = make_ip(MY_IP, peer_ip(8'd20 + d), 64, 8'h90 + d, 0);
+      fork
+        rx(make_arp(1, peer_mac(8'd20 + d), peer_ip(8'd20 + d), MY_IP));
+        begin repeat (d + 4) @(posedge ap_clk); tx(q); end
+      join
+      expect_ip(q, peer_mac(8'd20 + d), 300, $sformatf("packet %0d cycles after the reply frame", d + 4), t1);
+      arp_q.delete();   // a lookup that is earlier than the reply sends a request
+    end
   endtask
 
   task automatic test_miss_timeout();
@@ -281,7 +384,7 @@ module tb_ip_arp;
     pc = make_ip(MY_IP, peer_ip(C), 200, 8'h30, 0);
     pa = make_ip(MY_IP, peer_ip(A), 200, 8'h38, 0);
     t0 = cycle;
-    tx(pc); tx(pa);
+    fork begin tx(pc); tx(pa); end join_none
     expect_arp(0, 48'hFFFF_FFFF_FFFF, peer_ip(C), 300, "packet to C, nobody answers");
     expect_ip(pa, peer_mac(A), 400000, "packet to A behind it", t1);
     tb_check(t1 - t0 > 250000 && t1 - t0 < 275000, $sformatf("packet to C dropped after the wait (%0d cycles)", t1 - t0));
@@ -302,9 +405,10 @@ module tb_ip_arp;
   task automatic test_gateway();
     bytes_t p;
     p = make_ip(MY_IP, {8'd192, 8'd168, 8'd1, 8'd1}, 100, 8'h40, 0);
-    tx(p);
+    fork tx(p); join_none
     expect_arp(0, 48'hFFFF_FFFF_FFFF, GW_IP, 300, "packet out of the subnet");
     rx(make_arp(1, peer_mac(254), GW_IP, MY_IP));
+    wait fork;
     expect_ip(p, peer_mac(254), 300, "packet through the gateway", t1);
   endtask
 
@@ -334,8 +438,8 @@ module tb_ip_arp;
     repeat (50) @(posedge ap_clk);
     // rest of the interrupted frames
     fork
-      drive(0, rxf, 9);
-      drive(1, txp, 9);
+      drive(0, rxf, REST_WORD);
+      drive(1, txp, REST_WORD);
     join
     repeat (300) @(posedge ap_clk);
     arp_q.delete(); ip_q.delete(); tcp_q.delete();
@@ -364,12 +468,12 @@ module tb_ip_arp;
   int sweep_failed = 0;
   task automatic test_reset_sweep();
     int e;
-    for (int off = 1; off <= 60; off++) begin
+    for (int off = 1; off <= RESET_POSITIONS; off++) begin
       e = err_count;
       reset_at(off);
       if (err_count != e) sweep_failed++;
     end
-    $display("TB-RESET-SWEEP: %0d of 60 reset positions failed", sweep_failed);
+    $display("TB-RESET-SWEEP: %0d of %0d reset positions failed", sweep_failed, RESET_POSITIONS);
   endtask
 
   string testname;
@@ -379,8 +483,10 @@ module tb_ip_arp;
     $display("=== test %s ===", name);
     do_reset();
     case (name)
+      "ip_packets"   : test_ip_packets();
       "learn_request": test_learn_request();
       "miss_wait"    : test_miss_wait();
+      "miss_backlog" : test_miss_backlog();
       "miss_timeout" : test_miss_timeout();
       "gateway"      : test_gateway();
       "reset_sweep"  : test_reset_sweep();
@@ -388,10 +494,19 @@ module tb_ip_arp;
     $display("=== %s: %s ===", name, err_count == e ? "PASS" : "FAIL");
   endtask
 
+  // a hang of the cores must not hang the simulation
+  always @(posedge ap_clk) if (cycle == 3_000_000) begin
+    $display("[%0d] TB-ERROR: watchdog", cycle);
+    $display("TB-RESULT: FAIL (watchdog)");
+    $finish;
+  end
+
   initial begin
     if (!$value$plusargs("TESTNAME=%s", testname)) testname = "";
+    run("ip_packets");
     run("learn_request");
     run("miss_wait");
+    run("miss_backlog");
     run("miss_timeout");
     run("gateway");
     run("reset_sweep");

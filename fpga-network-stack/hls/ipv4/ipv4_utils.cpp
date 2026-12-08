@@ -575,3 +575,89 @@ void ip_handler_compute_ipv4_checksum(	hls::stream<net_axis<512> >&	dataIn,
 	}
 }
 
+
+// 64 bit data path: the header takes 3 words or more.
+// One set of sums is written for each packet: after the last header word, or with the last
+// word of a packet that ends before that (the check then fails downstream).
+// The template parameter separates the state of the instances.
+template <int INSTANCE>
+void ipv4_checksum_64(	hls::stream<net_axis<64> >&	dataIn,
+						hls::stream<net_axis<64> >&	dataOut,
+						hls::stream<subSums<4> >&	subSumFiFoOut,
+						const bool					skipChecksum)
+{
+	#pragma HLS INLINE
+
+	static subSums<4>	c64_sums;
+	static ap_uint<4>	c64_headerLeft = 0;		// 32 bit words of the header from this word on
+	static ap_uint<2>	c64_wordCount = 0;		// 0, 1, 2 = later
+	static bool			c64_written = false;
+
+	if (!dataIn.empty())
+	{
+		net_axis<64> currWord = dataIn.read();
+		dataOut.write(currWord);
+
+		bool firstWord = (c64_wordCount == 0);
+		ap_uint<4> headerLeft = firstWord ? (ap_uint<4>) currWord.data(3, 0) : c64_headerLeft;
+		bool written = firstWord ? false : c64_written;
+
+		subSums<4> sums;
+		for (int i = 0; i < 4; i++)
+		{
+			#pragma HLS unroll
+			ap_uint<17> sum = firstWord ? (ap_uint<17>) 0 : c64_sums.sum[i];
+			ap_uint<16> temp;
+			temp(7, 0) = currWord.data(i*16+15, i*16+8);
+			temp(15, 8) = currWord.data(i*16+7, i*16);
+			// the checksum field is the 2nd 16 bit of the 2nd word
+			bool isChecksumField = (c64_wordCount == 1) && (i == 1);
+			if ((i/2) < headerLeft && !(skipChecksum && isChecksumField))
+			{
+				sum += temp;
+				sum = (sum + (sum >> 16)) & 0xFFFF;
+			}
+			sums.sum[i] = sum;
+			c64_sums.sum[i] = sum;
+		}
+
+		bool headerDone = (headerLeft <= 2);
+		if (!written && (headerDone || currWord.last))
+		{
+			subSumFiFoOut.write(sums);
+			written = true;
+		}
+		c64_headerLeft = headerDone ? (ap_uint<4>) 0 : (ap_uint<4>) (headerLeft - 2);
+		c64_written = written;
+		if (c64_wordCount != 2)
+		{
+			c64_wordCount++;
+		}
+		if (currWord.last)
+		{
+			c64_wordCount = 0;
+		}
+	}
+}
+
+void mac_compute_ipv4_checksum(	hls::stream<net_axis<64> >&	dataIn,
+							hls::stream<net_axis<64> >&	dataOut,
+							hls::stream<subSums<4> >&		subSumFiFoOut,
+							const bool						skipChecksum)
+{
+	#pragma HLS PIPELINE II=1
+	#pragma HLS INLINE off
+
+	ipv4_checksum_64<0>(dataIn, dataOut, subSumFiFoOut, skipChecksum);
+}
+
+void ip_handler_compute_ipv4_checksum(	hls::stream<net_axis<64> >&	dataIn,
+							hls::stream<net_axis<64> >&	dataOut,
+							hls::stream<subSums<4> >&		subSumFiFoOut,
+							const bool						skipChecksum)
+{
+	#pragma HLS PIPELINE II=1
+	#pragma HLS INLINE off
+
+	ipv4_checksum_64<1>(dataIn, dataOut, subSumFiFoOut, skipChecksum);
+}

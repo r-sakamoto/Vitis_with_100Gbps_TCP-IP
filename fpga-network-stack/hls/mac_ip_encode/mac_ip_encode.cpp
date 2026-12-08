@@ -438,6 +438,13 @@ void mac_ip_encode_top( hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataIn,
 	#pragma HLS INTERFACE ap_none register port=regSubNetMask
 	#pragma HLS INTERFACE ap_none register port=regDefaultGateway
 
+	// Without this the values go to the processes through FIFOs that are filled together:
+	// while extract_ip_address is stalled (packets waiting for an ARP reply fill the buffers)
+	// handle_arp_reply would get no myMacAddress and could not take the reply: deadlock
+	#pragma HLS stable variable=myMacAddress
+	#pragma HLS stable variable=regSubNetMask
+	#pragma HLS stable variable=regDefaultGateway
+
 	static hls::stream<net_axis<DATA_WIDTH> > dataIn_internal;
 	#pragma HLS STREAM depth=2 variable=dataIn_internal
 	static hls::stream<net_axis<DATA_WIDTH> > dataOut_internal;

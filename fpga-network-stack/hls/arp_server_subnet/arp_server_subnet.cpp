@@ -191,6 +191,12 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	static bool			at_waiting = false;
 	static ap_uint<32>	at_waitIp = 0;
 	static ap_uint<17>	at_waitCount = 0;
+	// The entry written last. A lookup in the iteration after a write does not see the
+	// write in the block RAM yet (the reply to the first packet that waited would be
+	// followed by a second wait for the next packet to the same address).
+	static bool				at_lastWritten = false;
+	static ap_uint<8>		at_lastIdx = 0;
+	static arpTableEntry	at_lastEntry;
 
 	ap_uint<32>			query_ip;
 	arpTableEntry		currEntry;
@@ -198,12 +204,16 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	if (!at_clearIdx[8])
 	{
 		arpTable[at_clearIdx(7, 0)] = arpTableEntry(0, 0, false);
+		at_lastWritten = false;
 		at_clearIdx++;
 	}
 	else if (!arpTableInsertFifo.empty())
 	{
 		arpTableInsertFifo.read(currEntry);
 		arpTable[currEntry.ipAddress(31,24)] = currEntry;
+		at_lastWritten = true;
+		at_lastIdx = currEntry.ipAddress(31,24);
+		at_lastEntry = currEntry;
 		if (at_waiting && currEntry.ipAddress == at_waitIp)
 		{
 			macIpEncode_rsp.write(arpTableReply(currEntry.macAddress, true));
@@ -215,6 +225,9 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 		if (at_waitCount == 0)
 		{
 			arpTable[at_waitIp(31,24)] = arpTableEntry(at_waitIp, 0, false, true);
+			at_lastWritten = true;
+			at_lastIdx = at_waitIp(31,24);
+			at_lastEntry = arpTableEntry(at_waitIp, 0, false, true);
 			macIpEncode_rsp.write(arpTableReply(0, false));
 			at_waiting = false;
 		}
@@ -227,6 +240,10 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	{
 		macIpEncode_req.read(query_ip);
 		currEntry = arpTable[query_ip(31,24)];
+		if (at_lastWritten && at_lastIdx == query_ip(31,24))
+		{
+			currEntry = at_lastEntry;
+		}
 		// the table is indexed with the last byte of the address only
 		bool sameIp = (currEntry.ipAddress == query_ip);
 		if (currEntry.valid && sameIp)
@@ -253,6 +270,10 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	{
 		hostIpEncode_req.read(query_ip);
 		currEntry = arpTable[query_ip(31,24)];
+		if (at_lastWritten && at_lastIdx == query_ip(31,24))
+		{
+			currEntry = at_lastEntry;
+		}
 		bool hit = currEntry.valid && (currEntry.ipAddress == query_ip);
 		if (!hit)
 		{

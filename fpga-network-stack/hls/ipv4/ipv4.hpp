@@ -363,6 +363,17 @@ void ip_handler_compute_ipv4_checksum(	hls::stream<net_axis<512> >&	dataIn,
 							hls::stream<subSums<32> >&		subSumFiFoOut,
 							const bool						skipChecksum=false);
 
+// 64 bit data path
+void mac_compute_ipv4_checksum(	hls::stream<net_axis<64> >&	dataIn,
+							hls::stream<net_axis<64> >&	dataOut,
+							hls::stream<subSums<4> >&		subSumFiFoOut,
+							const bool						skipChecksum=false);
+
+void ip_handler_compute_ipv4_checksum(	hls::stream<net_axis<64> >&	dataIn,
+							hls::stream<net_axis<64> >&	dataOut,
+							hls::stream<subSums<4> >&		subSumFiFoOut,
+							const bool						skipChecksum=false);
+
 //A hack to Vitis working flow
 //In vitis, module with same name used in different ips generates compile errors
 template <int N>
