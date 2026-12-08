@@ -457,6 +457,7 @@ void mac_ip_encode_top( hls::stream<ap_axiu<DATA_WIDTH, 0, 0, 0> >&			dataIn,
 	// while extract_ip_address is stalled (packets waiting for an ARP reply fill the buffers)
 	// handle_arp_reply would get no myMacAddress and could not take the reply: deadlock
 	#pragma HLS stable variable=myMacAddress
+	#pragma HLS stable variable=myIpAddress
 	#pragma HLS stable variable=regSubNetMask
 	#pragma HLS stable variable=regDefaultGateway
 
