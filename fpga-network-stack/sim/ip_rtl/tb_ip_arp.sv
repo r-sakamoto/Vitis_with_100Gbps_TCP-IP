@@ -8,6 +8,11 @@
 //   miss_timeout  : no reply: dropped after the wait, later ones at once
 //   gateway       : address outside the subnet is resolved through the gateway
 //   reset_sweep   : reset in the middle of a frame, at each of a range of cycles
+// With define TB_STACK (64 bit only) icmp_server, ipv4 and udp are connected as well, as in
+// network_krnl (the packets for mac_ip_encode are merged from ICMP, UDP and the test bench):
+//   ping          : echo requests of each length are answered
+//   udp_rx, udp_tx: datagrams of each length in both directions
+//   mixed         : ping, UDP and packets of the test bench at the same time
 `timescale 1ns/1ps
 module tb_ip_arp;
 `ifndef TB_W
@@ -59,6 +64,10 @@ module tb_ip_arp;
   wire [47:0] my_macs = le48(MY_MAC);
 `endif
   wire [LUPW-1:0] lup_req_tdata; wire lup_req_tvalid, lup_req_tready;
+  // input of mac_ip_encode
+  wire [W-1:0] mie_tdata; wire [BPW-1:0] mie_tkeep; wire mie_tlast, mie_tvalid, mie_tready;
+  wire [W-1:0] icmp_rx_tdata; wire [BPW-1:0] icmp_rx_tkeep; wire icmp_rx_tlast, icmp_rx_tvalid, icmp_rx_tready;
+  wire [W-1:0] udp_rx_tdata;  wire [BPW-1:0] udp_rx_tkeep;  wire udp_rx_tlast, udp_rx_tvalid, udp_rx_tready;
   wire [55:0] lup_rsp_tdata; wire lup_rsp_tvalid, lup_rsp_tready;
 
   ip_handler_top ip_handler_inst (
@@ -69,10 +78,12 @@ module tb_ip_arp;
     .m_axis_arp_TVALID(arp_rx_tvalid), .m_axis_arp_TREADY(arp_rx_tready),
     .m_axis_tcp_TDATA(tcp_tdata), .m_axis_tcp_TKEEP(tcp_tkeep), .m_axis_tcp_TSTRB(), .m_axis_tcp_TLAST(tcp_tlast),
     .m_axis_tcp_TVALID(tcp_tvalid), .m_axis_tcp_TREADY(1'b1),
-    .m_axis_icmp_TDATA(), .m_axis_icmp_TKEEP(), .m_axis_icmp_TSTRB(), .m_axis_icmp_TLAST(), .m_axis_icmp_TVALID(), .m_axis_icmp_TREADY(1'b1),
+    .m_axis_icmp_TDATA(icmp_rx_tdata), .m_axis_icmp_TKEEP(icmp_rx_tkeep), .m_axis_icmp_TSTRB(), .m_axis_icmp_TLAST(icmp_rx_tlast),
+    .m_axis_icmp_TVALID(icmp_rx_tvalid), .m_axis_icmp_TREADY(icmp_rx_tready),
     .m_axis_icmpv6_TDATA(), .m_axis_icmpv6_TKEEP(), .m_axis_icmpv6_TSTRB(), .m_axis_icmpv6_TLAST(), .m_axis_icmpv6_TVALID(), .m_axis_icmpv6_TREADY(1'b1),
     .m_axis_ipv6udp_TDATA(), .m_axis_ipv6udp_TKEEP(), .m_axis_ipv6udp_TSTRB(), .m_axis_ipv6udp_TLAST(), .m_axis_ipv6udp_TVALID(), .m_axis_ipv6udp_TREADY(1'b1),
-    .m_axis_udp_TDATA(), .m_axis_udp_TKEEP(), .m_axis_udp_TSTRB(), .m_axis_udp_TLAST(), .m_axis_udp_TVALID(), .m_axis_udp_TREADY(1'b1),
+    .m_axis_udp_TDATA(udp_rx_tdata), .m_axis_udp_TKEEP(udp_rx_tkeep), .m_axis_udp_TSTRB(), .m_axis_udp_TLAST(udp_rx_tlast),
+    .m_axis_udp_TVALID(udp_rx_tvalid), .m_axis_udp_TREADY(udp_rx_tready),
     .m_axis_roce_TDATA(), .m_axis_roce_TKEEP(), .m_axis_roce_TSTRB(), .m_axis_roce_TLAST(), .m_axis_roce_TVALID(), .m_axis_roce_TREADY(1'b1),
     .myIpAddress(my_ips)
   );
@@ -93,8 +104,8 @@ module tb_ip_arp;
 
   mac_ip_encode_top mie_inst (
     .ap_clk(ap_clk), .ap_rst_n(ap_rst_n),
-    .s_axis_ip_TDATA(tx_tdata), .s_axis_ip_TKEEP(tx_tkeep), .s_axis_ip_TSTRB(tx_tkeep), .s_axis_ip_TLAST(tx_tlast),
-    .s_axis_ip_TVALID(tx_tvalid), .s_axis_ip_TREADY(tx_tready),
+    .s_axis_ip_TDATA(mie_tdata), .s_axis_ip_TKEEP(mie_tkeep), .s_axis_ip_TSTRB(mie_tkeep), .s_axis_ip_TLAST(mie_tlast),
+    .s_axis_ip_TVALID(mie_tvalid), .s_axis_ip_TREADY(mie_tready),
     .m_axis_ip_TDATA(ip_tx_tdata), .m_axis_ip_TKEEP(ip_tx_tkeep), .m_axis_ip_TSTRB(), .m_axis_ip_TLAST(ip_tx_tlast),
     .m_axis_ip_TVALID(ip_tx_tvalid), .m_axis_ip_TREADY(1'b1),
     .m_axis_arp_lookup_request_TDATA(lup_req_tdata), .m_axis_arp_lookup_request_TVALID(lup_req_tvalid), .m_axis_arp_lookup_request_TREADY(lup_req_tready),
@@ -104,6 +115,92 @@ module tb_ip_arp;
 `endif
     .myMacAddress(my_macs), .regSubNetMask(le32(MASK)), .regDefaultGateway(le32(GW_IP))
   );
+
+  //---------------------------------------------------------------------------
+  // UDP application side
+  localparam bit [15:0] UDP_PORT = 16'd5001;
+  reg  [W-1:0] uapp_tdata = 0; reg [BPW-1:0] uapp_tkeep = 0; reg uapp_tlast = 0; reg uapp_tvalid = 0; wire uapp_tready;
+  reg  [175:0] uapp_meta = 0; reg uapp_meta_valid = 0; wire uapp_meta_ready;
+  wire [W-1:0] urx_tdata; wire [BPW-1:0] urx_tkeep; wire urx_tlast, urx_tvalid;
+  wire [175:0] urx_meta; wire urx_meta_valid;
+`ifdef TB_STACK
+  wire [W-1:0] icmp_tx_tdata; wire [BPW-1:0] icmp_tx_tkeep; wire icmp_tx_tlast, icmp_tx_tvalid, icmp_tx_tready;
+  wire [W-1:0] udp_tx_tdata;  wire [BPW-1:0] udp_tx_tkeep;  wire udp_tx_tlast, udp_tx_tvalid, udp_tx_tready;
+  wire [W-1:0] i2u_tdata; wire [BPW-1:0] i2u_tkeep; wire i2u_tlast, i2u_tvalid, i2u_tready;
+  wire [W-1:0] u2i_tdata; wire [BPW-1:0] u2i_tkeep; wire u2i_tlast, u2i_tvalid, u2i_tready;
+  wire [47:0] i2u_meta; wire i2u_meta_valid, i2u_meta_ready;
+  wire [47:0] u2i_meta; wire u2i_meta_valid, u2i_meta_ready;
+
+  icmp_server_top icmp_inst (
+    .ap_clk(ap_clk), .ap_rst_n(ap_rst_n),
+    .s_axis_TDATA(icmp_rx_tdata), .s_axis_TKEEP(icmp_rx_tkeep), .s_axis_TSTRB(icmp_rx_tkeep), .s_axis_TLAST(icmp_rx_tlast),
+    .s_axis_TVALID(icmp_rx_tvalid), .s_axis_TREADY(icmp_rx_tready),
+    .udpIn_TDATA(64'd0), .udpIn_TKEEP(8'd0), .udpIn_TSTRB(8'd0), .udpIn_TLAST(1'b0), .udpIn_TVALID(1'b0), .udpIn_TREADY(),
+    .ttlIn_TDATA(64'd0), .ttlIn_TKEEP(8'd0), .ttlIn_TSTRB(8'd0), .ttlIn_TLAST(1'b0), .ttlIn_TVALID(1'b0), .ttlIn_TREADY(),
+    .m_axis_TDATA(icmp_tx_tdata), .m_axis_TKEEP(icmp_tx_tkeep), .m_axis_TSTRB(), .m_axis_TLAST(icmp_tx_tlast),
+    .m_axis_TVALID(icmp_tx_tvalid), .m_axis_TREADY(icmp_tx_tready)
+  );
+
+  // UDP and ICMP use the address of interface 0
+  ipv4_top ipv4_inst (
+    .ap_clk(ap_clk), .ap_rst_n(ap_rst_n),
+    .local_ipv4_address(le32(if_ip(0))), .protocol(8'h11),
+    .s_axis_rx_data_TDATA(udp_rx_tdata), .s_axis_rx_data_TKEEP(udp_rx_tkeep), .s_axis_rx_data_TSTRB(udp_rx_tkeep), .s_axis_rx_data_TLAST(udp_rx_tlast),
+    .s_axis_rx_data_TVALID(udp_rx_tvalid), .s_axis_rx_data_TREADY(udp_rx_tready),
+    .m_axis_rx_meta_TDATA(i2u_meta), .m_axis_rx_meta_TVALID(i2u_meta_valid), .m_axis_rx_meta_TREADY(i2u_meta_ready),
+    .m_axis_rx_data_TDATA(i2u_tdata), .m_axis_rx_data_TKEEP(i2u_tkeep), .m_axis_rx_data_TSTRB(), .m_axis_rx_data_TLAST(i2u_tlast),
+    .m_axis_rx_data_TVALID(i2u_tvalid), .m_axis_rx_data_TREADY(i2u_tready),
+    .s_axis_tx_meta_TDATA(u2i_meta), .s_axis_tx_meta_TVALID(u2i_meta_valid), .s_axis_tx_meta_TREADY(u2i_meta_ready),
+    .s_axis_tx_data_TDATA(u2i_tdata), .s_axis_tx_data_TKEEP(u2i_tkeep), .s_axis_tx_data_TSTRB(u2i_tkeep), .s_axis_tx_data_TLAST(u2i_tlast),
+    .s_axis_tx_data_TVALID(u2i_tvalid), .s_axis_tx_data_TREADY(u2i_tready),
+    .m_axis_tx_data_TDATA(udp_tx_tdata), .m_axis_tx_data_TKEEP(udp_tx_tkeep), .m_axis_tx_data_TSTRB(), .m_axis_tx_data_TLAST(udp_tx_tlast),
+    .m_axis_tx_data_TVALID(udp_tx_tvalid), .m_axis_tx_data_TREADY(udp_tx_tready)
+  );
+
+  udp_top udp_inst (
+    .ap_clk(ap_clk), .ap_rst_n(ap_rst_n),
+    .reg_ip_address({4{le32(if_ip(0))}}), .reg_listen_port(UDP_PORT),
+    .s_axis_rx_meta_TDATA(i2u_meta), .s_axis_rx_meta_TVALID(i2u_meta_valid), .s_axis_rx_meta_TREADY(i2u_meta_ready),
+    .s_axis_rx_data_TDATA(i2u_tdata), .s_axis_rx_data_TKEEP(i2u_tkeep), .s_axis_rx_data_TSTRB(i2u_tkeep), .s_axis_rx_data_TLAST(i2u_tlast),
+    .s_axis_rx_data_TVALID(i2u_tvalid), .s_axis_rx_data_TREADY(i2u_tready),
+    .m_axis_rx_meta_TDATA(urx_meta), .m_axis_rx_meta_TVALID(urx_meta_valid), .m_axis_rx_meta_TREADY(1'b1),
+    .m_axis_rx_data_TDATA(urx_tdata), .m_axis_rx_data_TKEEP(urx_tkeep), .m_axis_rx_data_TSTRB(), .m_axis_rx_data_TLAST(urx_tlast),
+    .m_axis_rx_data_TVALID(urx_tvalid), .m_axis_rx_data_TREADY(1'b1),
+    .s_axis_tx_meta_TDATA(uapp_meta), .s_axis_tx_meta_TVALID(uapp_meta_valid), .s_axis_tx_meta_TREADY(uapp_meta_ready),
+    .s_axis_tx_data_TDATA(uapp_tdata), .s_axis_tx_data_TKEEP(uapp_tkeep), .s_axis_tx_data_TSTRB(uapp_tkeep), .s_axis_tx_data_TLAST(uapp_tlast),
+    .s_axis_tx_data_TVALID(uapp_tvalid), .s_axis_tx_data_TREADY(uapp_tready),
+    .m_axis_tx_meta_TDATA(u2i_meta), .m_axis_tx_meta_TVALID(u2i_meta_valid), .m_axis_tx_meta_TREADY(u2i_meta_ready),
+    .m_axis_tx_data_TDATA(u2i_tdata), .m_axis_tx_data_TKEEP(u2i_tkeep), .m_axis_tx_data_TSTRB(), .m_axis_tx_data_TLAST(u2i_tlast),
+    .m_axis_tx_data_TVALID(u2i_tvalid), .m_axis_tx_data_TREADY(u2i_tready)
+  );
+
+  // merge of the packets for mac_ip_encode (network_krnl: axis_interconnect): one packet at a time
+  reg [1:0] mux_sel = 0; reg mux_busy = 0;
+  wire [2:0] mux_valid = {tx_tvalid, udp_tx_tvalid, icmp_tx_tvalid};
+  wire [2:0] mux_last  = {tx_tlast, udp_tx_tlast, icmp_tx_tlast};
+  assign mie_tvalid = mux_busy && mux_valid[mux_sel];
+  assign mie_tdata  = (mux_sel == 0) ? icmp_tx_tdata : (mux_sel == 1) ? udp_tx_tdata : tx_tdata;
+  assign mie_tkeep  = (mux_sel == 0) ? icmp_tx_tkeep : (mux_sel == 1) ? udp_tx_tkeep : tx_tkeep;
+  assign mie_tlast  = mux_last[mux_sel];
+  assign icmp_tx_tready = mux_busy && mux_sel == 0 && mie_tready;
+  assign udp_tx_tready  = mux_busy && mux_sel == 1 && mie_tready;
+  assign tx_tready      = mux_busy && mux_sel == 2 && mie_tready;
+  always @(posedge ap_clk) begin
+    if (!ap_rst_n) begin mux_busy <= 0; mux_sel <= 0; end
+    else if (!mux_busy) begin
+      // round robin, starting behind the last one
+      for (int i = 3; i >= 1; i--) if (mux_valid[(mux_sel + i) % 3]) begin mux_sel <= (mux_sel + i) % 3; mux_busy <= 1; end
+    end
+    else if (mie_tvalid && mie_tready && mie_tlast) mux_busy <= 0;
+  end
+`else
+  assign icmp_rx_tready = 1'b1;
+  assign udp_rx_tready = 1'b1;
+  assign mie_tdata = tx_tdata; assign mie_tkeep = tx_tkeep; assign mie_tlast = tx_tlast; assign mie_tvalid = tx_tvalid;
+  assign tx_tready = mie_tready;
+  assign uapp_tready = 1'b0; assign uapp_meta_ready = 1'b0;
+  assign urx_tvalid = 1'b0; assign urx_meta_valid = 1'b0; assign urx_tdata = 0; assign urx_tkeep = 0; assign urx_tlast = 0; assign urx_meta = 0;
+`endif
 
   //---------------------------------------------------------------------------
   // bookkeeping
@@ -118,19 +215,27 @@ module tb_ip_arp;
 
   // output monitors: one queue of frames for each output
   typedef struct { bytes_t b; longint t; } frame_t;
-  frame_t arp_q[$], ip_q[$], tcp_q[$];
-  bytes_t arp_acc, ip_acc, tcp_acc;
+  frame_t arp_q[$], ip_q[$], tcp_q[$], urx_q[$];
+  bytes_t arp_acc, ip_acc, tcp_acc, urx_acc;
+  bit [175:0] urx_meta_q[$];
   task automatic collect(input bit [W-1:0] d, input bit [BPW-1:0] k, input bit last, ref bytes_t acc, ref frame_t q[$]);
     frame_t f;
     for (int i = 0; i < BPW; i++) if (k[i]) acc.push_back(d[i*8 +: 8]);
-    if (last) begin f.b = acc; f.t = cycle; q.push_back(f); acc.delete(); end
+    if (last) begin
+      f.b = acc; f.t = cycle; q.push_back(f); acc.delete();
+      if (f.b.size() >= 42 && f.b[12] == 8'h08 && f.b[13] == 8'h06)
+        $display("[%0d] TB-INFO : ARP %s sent, sender %0d.%0d.%0d.%0d target %0d.%0d.%0d.%0d", cycle, f.b[21] == 1 ? "request" : "reply",
+                 f.b[28], f.b[29], f.b[30], f.b[31], f.b[38], f.b[39], f.b[40], f.b[41]);
+    end
   endtask
   always @(posedge ap_clk) begin
-    if (!ap_rst_n) begin arp_acc.delete(); ip_acc.delete(); tcp_acc.delete(); end
+    if (!ap_rst_n) begin arp_acc.delete(); ip_acc.delete(); tcp_acc.delete(); urx_acc.delete(); end
     else begin
       if (arp_tx_tvalid) collect(arp_tx_tdata, arp_tx_tkeep, arp_tx_tlast, arp_acc, arp_q);
       if (ip_tx_tvalid)  collect(ip_tx_tdata, ip_tx_tkeep, ip_tx_tlast, ip_acc, ip_q);
       if (tcp_tvalid)    collect(tcp_tdata, tcp_tkeep, tcp_tlast, tcp_acc, tcp_q);
+      if (urx_tvalid)    collect(urx_tdata, urx_tkeep, urx_tlast, urx_acc, urx_q);
+      if (urx_meta_valid) urx_meta_q.push_back(urx_meta);
     end
   end
 
@@ -191,22 +296,36 @@ module tb_ip_arp;
 
   // drivers. first..last word index of the frame to send (for the split frames of the reset test);
   // a reset aborts the frame
-  task automatic drive(input bit is_tx, input bytes_t b, input int first = 0, input int lastw = -1);
+  // is_tx: 0 = frame from the network, 1 = IP packet for mac_ip_encode, 2 = payload of the UDP application
+  task automatic drive(input int is_tx, input bytes_t b, input int first = 0, input int lastw = -1);
     int nw = (b.size() + BPW - 1) / BPW;
     bit [W-1:0] d; bit [BPW-1:0] k;
     if (lastw < 0) lastw = nw - 1;
     for (int w = first; w <= lastw; w++) begin
       d = 0; k = 0;
       for (int i = 0; i < BPW; i++) if (w*BPW + i < b.size()) begin d[i*8 +: 8] = b[w*BPW + i]; k[i] = 1; end
-      if (is_tx) begin tx_tdata <= d; tx_tkeep <= k; tx_tlast <= (w == nw - 1); tx_tvalid <= 1; end
-      else       begin raw_tdata <= d; raw_tkeep <= k; raw_tlast <= (w == nw - 1); raw_tvalid <= 1; end
+      if (is_tx == 2)      begin uapp_tdata <= d; uapp_tkeep <= k; uapp_tlast <= (w == nw - 1); uapp_tvalid <= 1; end
+      else if (is_tx == 1) begin tx_tdata <= d; tx_tkeep <= k; tx_tlast <= (w == nw - 1); tx_tvalid <= 1; end
+      else                 begin raw_tdata <= d; raw_tkeep <= k; raw_tlast <= (w == nw - 1); raw_tvalid <= 1; end
       do begin
         @(posedge ap_clk);
         if (!ap_rst_n) break;
-      end while (!(is_tx ? tx_tready : raw_tready));
+      end while (!(is_tx == 2 ? uapp_tready : is_tx == 1 ? tx_tready : raw_tready));
       if (!ap_rst_n) break;
     end
-    if (is_tx) tx_tvalid <= 0; else raw_tvalid <= 0;
+    if (is_tx == 2) uapp_tvalid <= 0; else if (is_tx == 1) tx_tvalid <= 0; else raw_tvalid <= 0;
+  endtask
+  // datagram of the UDP application: meta data, then the payload
+  task automatic udp_send(input bit [31:0] dip, input bit [15:0] dport, input bit [15:0] sport, input bytes_t payload);
+    // the address of a datagram to send is in the upper 32 bit of the field, of a received one in the lower 32 bit
+    uapp_meta <= {16'(payload.size()), sport, dport, le32(dip), 96'd0};
+    uapp_meta_valid <= 1;
+    do begin
+      @(posedge ap_clk);
+      if (!ap_rst_n) break;
+    end while (!uapp_meta_ready);
+    uapp_meta_valid <= 0;
+    if (ap_rst_n) drive(2, payload);
   endtask
   task automatic rx(input bytes_t b); drive(0, b); endtask
   task automatic tx(input bytes_t b); drive(1, b); endtask
@@ -216,7 +335,7 @@ module tb_ip_arp;
     repeat (cycles) @(posedge ap_clk);
     ap_rst_n = 1;
     repeat (700) @(posedge ap_clk);   // the ARP table is cleared after a reset (512 cycles)
-    arp_q.delete(); ip_q.delete(); tcp_q.delete();
+    arp_q.delete(); ip_q.delete(); tcp_q.delete(); urx_q.delete(); urx_meta_q.delete();
   endtask
 
   task automatic wait_frame(ref frame_t q[$], input int timeout, output bit ok, output frame_t f);
@@ -267,10 +386,208 @@ module tb_ip_arp;
     q.delete();
   endtask
 
-  //---------------------------------------------------------------------------
-  // tests
   localparam bit [7:0] A = 1, B = 7, C = 9;
   longint t0, t1;
+`ifdef TB_STACK
+  //---------------------------------------------------------------------------
+  // ICMP and UDP
+  function automatic bit [15:0] csum16(input bytes_t b, input int from, input int n);
+    bit [31:0] sum = 0;
+    for (int i = 0; i < n; i += 2) sum += {b[from + i], (i + 1 < n) ? b[from + i + 1] : 8'h00};
+    sum = (sum & 16'hFFFF) + (sum >> 16); sum = (sum & 16'hFFFF) + (sum >> 16);
+    return ~sum[15:0];
+  endfunction
+  // IP packet with the given protocol and payload
+  function automatic bytes_t make_ip_proto(input bit [31:0] sip, input bit [31:0] dip, input bit [7:0] proto, input bytes_t pl);
+    bytes_t b; bit [15:0] cs;
+    b = make_ip(sip, dip, 0, 0, 0);
+    b[2] = 8'((20 + pl.size()) >> 8); b[3] = 8'(20 + pl.size()); b[9] = proto;
+    cs = csum16(b, 0, 20); b[10] = cs[15:8]; b[11] = cs[7:0];
+    foreach (pl[i]) b.push_back(pl[i]);
+    return b;
+  endfunction
+  function automatic bytes_t make_echo(input bit [7:0] typ, input bit [15:0] id, input bit [15:0] seq, input int len, input bit [7:0] seed);
+    bytes_t b; bit [15:0] cs;
+    b.push_back(typ); b.push_back(0); b.push_back(0); b.push_back(0);
+    push_be(b, id, 2); push_be(b, seq, 2);
+    for (int i = 0; i < len; i++) b.push_back(seed + i);
+    cs = csum16(b, 0, b.size()); b[2] = cs[15:8]; b[3] = cs[7:0];
+    return b;
+  endfunction
+  function automatic bytes_t make_udp(input bit [15:0] sport, input bit [15:0] dport, input int len, input bit [7:0] seed);
+    bytes_t b;
+    push_be(b, sport, 2); push_be(b, dport, 2); push_be(b, 16'(8 + len), 2); push_be(b, 16'h0, 2);
+    for (int i = 0; i < len; i++) b.push_back(seed + i);
+    return b;
+  endfunction
+  function automatic bytes_t payload_of(input int len, input bit [7:0] seed);
+    bytes_t b;
+    for (int i = 0; i < len; i++) b.push_back(seed + i);
+    return b;
+  endfunction
+
+  // echo request from peer host to address dip; the reply comes from that address
+  task automatic ping(input bit [7:0] host, input bit [31:0] dip, input bit [47:0] dmac, input int len, input bit [15:0] seq);
+    rx(eth_wrap(dmac, peer_mac(host), make_ip_proto(peer_ip(host), dip, 8'd1, make_echo(8, 16'hBEEF, seq, len, 8'(seq))), 1));
+  endtask
+  task automatic expect_pong(input bit [7:0] host, input bit [31:0] sip, input bit [47:0] smac, input int len, input bit [15:0] seq,
+                             input int timeout, input string what);
+    bit ok; frame_t f; bytes_t e; bit same = 1;
+    wait_frame(ip_q, timeout, ok, f);
+    if (!ok) begin tb_error({what, ": no echo reply"}); return; end
+    e = make_echo(0, 16'hBEEF, seq, len, 8'(seq));
+    if (f.b.size() != 14 + 20 + e.size()) same = 0;
+    else foreach (e[i]) if (f.b[34 + i] != e[i]) same = 0;
+    tb_check(same && get_be(f.b, 0, 6) == peer_mac(host) && get_be(f.b, 6, 6) == smac && get_be(f.b, 12, 2) == 16'h0800 &&
+             f.b[14] == 8'h45 && get_be(f.b, 16, 2) == 20 + e.size() && f.b[23] == 1 &&
+             get_be(f.b, 26, 4) == sip && get_be(f.b, 30, 4) == peer_ip(host) && ip_csum_ok(f.b),
+             $sformatf("%s: echo reply, %0d bytes, content and ICMP checksum %s, IP checksum %s", what, f.b.size(),
+                       same ? "ok" : "WRONG", ip_csum_ok(f.b) ? "ok" : "WRONG"));
+  endtask
+
+  task automatic test_ping();
+    rx(make_arp(0, peer_mac(A), peer_ip(A), MY_IP));
+    expect_arp(1, peer_mac(A), peer_ip(A), 300, "request from A");
+    for (int len = 0; len <= 1472; len += (len < 72 ? 1 : (len < 1400 ? 83 : 9))) begin
+      ping(A, MY_IP, MY_MAC, len, 16'(len));
+      expect_pong(A, MY_IP, MY_MAC, len, 16'(len), 1000, $sformatf("ping with %0d bytes", len));
+    end
+    // back to back
+    for (int i = 0; i < 6; i++) ping(A, MY_IP, MY_MAC, 20 + 11*i, 16'h100 + i);
+    for (int i = 0; i < 6; i++) expect_pong(A, MY_IP, MY_MAC, 20 + 11*i, 16'h100 + i, 1000, $sformatf("ping %0d of 6 back to back", i));
+    // not answered: wrong ICMP checksum, echo reply
+    begin
+      bytes_t f;
+      f = eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd1, make_echo(8, 16'hBEEF, 16'h200, 40, 8'h11)));
+      f[34 + 12] ^= 8'h04;
+      rx(f);
+      rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd1, make_echo(0, 16'hBEEF, 16'h201, 40, 8'h22))));
+    end
+    ping(A, MY_IP, MY_MAC, 40, 16'h202);
+    expect_pong(A, MY_IP, MY_MAC, 40, 16'h202, 1000, "ping behind two packets that are not answered");
+    expect_none(ip_q, 300, "wrong ICMP checksum and echo reply not answered");
+    // from a host that is not known: the reply waits for the ARP reply
+    ping(B, MY_IP, MY_MAC, 56, 16'h300);
+    expect_arp(0, 48'hFFFF_FFFF_FFFF, peer_ip(B), 300, "ping from unknown B");
+    rx(make_arp(1, peer_mac(B), peer_ip(B), MY_IP));
+    expect_pong(B, MY_IP, MY_MAC, 56, 16'h300, 1000, "ping from B after its ARP reply");
+  endtask
+
+  task automatic expect_udp_rx(input bit [7:0] host, input bit [15:0] sport, input bytes_t pl, input int timeout, input string what);
+    bit ok; frame_t f; bit same = 1; bit [175:0] m;
+    wait_frame(urx_q, timeout, ok, f);
+    if (!ok || urx_meta_q.size() == 0) begin tb_error({what, ": no datagram at the UDP application"}); return; end
+    m = urx_meta_q.pop_front();
+    if (f.b.size() != pl.size()) same = 0;
+    else foreach (pl[i]) if (f.b[i] != pl[i]) same = 0;
+    tb_check(same && m[31:0] == le32(peer_ip(host)) && m[143:128] == sport && m[159:144] == UDP_PORT && m[175:160] == pl.size() + 8,
+             $sformatf("%s: datagram of %0d bytes, payload %s, meta from %08h port %0d to port %0d length %0d", what, f.b.size(),
+                       same ? "ok" : "WRONG", m[31:0], m[143:128], m[159:144], m[175:160]));
+  endtask
+  task automatic test_udp_rx();
+    bytes_t u;
+    for (int len = 1; len <= 1472; len += (len < 72 ? 1 : (len < 1400 ? 83 : 9))) begin
+      u = make_udp(16'd4000 + len, UDP_PORT, len, 8'(len * 3));
+      rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, u), 1));
+      expect_udp_rx(A, 16'd4000 + len, payload_of(len, 8'(len * 3)), 1000, $sformatf("rx of %0d bytes", len));
+    end
+    // another port: dropped
+    rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, make_udp(16'd4000, UDP_PORT + 1, 100, 8'h10))));
+    u = make_udp(16'd4001, UDP_PORT, 100, 8'h20);
+    rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, u)));
+    expect_udp_rx(A, 16'd4001, payload_of(100, 8'h20), 1000, "rx behind a datagram to another port");
+    for (int i = 0; i < 6; i++)
+      rx(eth_wrap(MY_MAC, peer_mac(B), make_ip_proto(peer_ip(B), MY_IP, 8'd17, make_udp(16'd4100 + i, UDP_PORT, 30 + 17*i, 8'h30 + i))));
+    for (int i = 0; i < 6; i++) expect_udp_rx(B, 16'd4100 + i, payload_of(30 + 17*i, 8'h30 + i), 1000, $sformatf("rx %0d of 6 back to back", i));
+    repeat (100) @(posedge ap_clk);
+    tb_check(urx_q.size() == 0 && urx_meta_q.size() == 0, "nothing else at the UDP application");
+  endtask
+
+  // datagram sent by the UDP application; UDP sends from the address of interface 0
+  task automatic expect_udp_tx(input bit [7:0] host, input bit [15:0] dport, input bit [15:0] sport, input bytes_t pl,
+                               input int timeout, input string what);
+    bit ok; frame_t f; bit same = 1;
+    wait_frame(ip_q, timeout, ok, f);
+    if (!ok) begin tb_error({what, ": no UDP frame"}); return; end
+    if (f.b.size() != 14 + 20 + 8 + pl.size()) same = 0;
+    else foreach (pl[i]) if (f.b[42 + i] != pl[i]) same = 0;
+    tb_check(same && get_be(f.b, 0, 6) == peer_mac(host) && get_be(f.b, 6, 6) == if_mac(0) && get_be(f.b, 12, 2) == 16'h0800 &&
+             f.b[14] == 8'h45 && get_be(f.b, 16, 2) == 28 + pl.size() && f.b[23] == 17 &&
+             get_be(f.b, 26, 4) == if_ip(0) && get_be(f.b, 30, 4) == peer_ip(host) && ip_csum_ok(f.b) &&
+             get_be(f.b, 34, 2) == sport && get_be(f.b, 36, 2) == dport && get_be(f.b, 38, 2) == 8 + pl.size(),
+             $sformatf("%s: UDP frame of %0d bytes, payload %s, ports %0d to %0d, UDP length %0d, IP checksum %s", what, f.b.size(),
+                       same ? "ok" : "WRONG", get_be(f.b, 34, 2), get_be(f.b, 36, 2), get_be(f.b, 38, 2), ip_csum_ok(f.b) ? "ok" : "WRONG"));
+  endtask
+  task automatic test_udp_tx();
+    bytes_t pl;
+    rx(make_arp(1, peer_mac(A), peer_ip(A), if_ip(0)));
+    repeat (50) @(posedge ap_clk);
+    for (int len = 1; len <= 1472; len += (len < 72 ? 1 : (len < 1400 ? 83 : 9))) begin
+      pl = payload_of(len, 8'(len * 5));
+      udp_send(peer_ip(A), 16'd6000 + len, UDP_PORT, pl);
+      expect_udp_tx(A, 16'd6000 + len, UDP_PORT, pl, 1000, $sformatf("tx of %0d bytes", len));
+    end
+    fork begin for (int i = 0; i < 6; i++) udp_send(peer_ip(A), 16'd6100 + i, UDP_PORT, payload_of(30 + 17*i, 8'h40 + i)); end join_none
+    for (int i = 0; i < 6; i++) expect_udp_tx(A, 16'd6100 + i, UDP_PORT, payload_of(30 + 17*i, 8'h40 + i), 1000, $sformatf("tx %0d of 6 back to back", i));
+    wait fork;
+    // to a host that is not known: waits for the ARP reply (the request comes from interface 0)
+    pl = payload_of(900, 8'h55);
+    fork udp_send(peer_ip(B), 16'd6200, UDP_PORT, pl); join_none
+    begin
+      bit ok; frame_t f;
+      wait_frame(arp_q, 300, ok, f);
+      tb_check(ok && get_be(f.b, 20, 2) == 1 && get_be(f.b, 28, 4) == if_ip(0) && get_be(f.b, 38, 4) == peer_ip(B), "datagram to unknown B: ARP request");
+    end
+    expect_none(ip_q, 2000, "datagram held while the ARP request is out");
+    rx(make_arp(1, peer_mac(B), peer_ip(B), if_ip(0)));
+    expect_udp_tx(B, 16'd6200, UDP_PORT, pl, 1000, "held datagram after the reply");
+    wait fork;
+  endtask
+
+  // the three sources of mac_ip_encode and the three outputs of ip_handler at the same time
+  task automatic test_mixed();
+    localparam int N = 12;
+    bytes_t tp[N]; int n_pong = 0, n_udp = 0, n_tcp = 0; bit bad = 0;
+    rx(make_arp(1, peer_mac(A), peer_ip(A), MY_IP));
+    rx(make_arp(1, peer_mac(A), peer_ip(A), if_ip(0)));
+    repeat (50) @(posedge ap_clk);
+    for (int i = 0; i < N; i++) tp[i] = make_ip(MY_IP, peer_ip(A), 50 + 97*i, 8'h60 + i, 0);
+    fork
+      begin
+        for (int i = 0; i < N; i++) begin
+          ping(A, MY_IP, MY_MAC, 40 + 61*i, 16'h400 + i);
+          rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, make_udp(16'd4200 + i, UDP_PORT, 33 + 71*i, 8'h70 + i)), 1));
+          rx(eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), MY_IP, 21 + 89*i, 8'h80 + i, 1), 1));
+        end
+      end
+      begin for (int i = 0; i < N; i++) udp_send(peer_ip(A), 16'd6300 + i, UDP_PORT, payload_of(25 + 101*i, 8'h90 + i)); end
+      begin for (int i = 0; i < N; i++) tx(tp[i]); end
+    join
+    repeat (3000) @(posedge ap_clk);
+    // received side: each stream in order
+    for (int i = 0; i < N; i++) begin
+      expect_udp_rx(A, 16'd4200 + i, payload_of(33 + 71*i, 8'h70 + i), 1, $sformatf("mixed: UDP rx %0d", i));
+      expect_tcp(make_ip(peer_ip(A), MY_IP, 21 + 89*i, 8'h80 + i, 1), 1, $sformatf("mixed: packet %0d at the TCP output", i));
+    end
+    // sent side: the three streams are interleaved, each of them in order
+    tb_check(ip_q.size() == 3*N, $sformatf("mixed: %0d frames sent (%0d expected)", ip_q.size(), 3*N));
+    while (ip_q.size() != 0) begin
+      frame_t f; bytes_t e; bit same = 1;
+      f = ip_q[0];
+      if (f.b.size() < 34) begin bad = 1; void'(ip_q.pop_front()); continue; end
+      case (f.b[23])
+        8'd1:  begin expect_pong(A, MY_IP, MY_MAC, 40 + 61*n_pong, 16'h400 + n_pong, 1, $sformatf("mixed: echo reply %0d", n_pong)); n_pong++; end
+        8'd17: begin expect_udp_tx(A, 16'd6300 + n_udp, UDP_PORT, payload_of(25 + 101*n_udp, 8'h90 + n_udp), 1, $sformatf("mixed: UDP tx %0d", n_udp)); n_udp++; end
+        8'd6:  begin expect_ip(tp[n_tcp], peer_mac(A), 1, $sformatf("mixed: packet %0d of the test bench", n_tcp), t1); n_tcp++; end
+        default: begin bad = 1; void'(ip_q.pop_front()); end
+      endcase
+    end
+    tb_check(!bad && n_pong == N && n_udp == N && n_tcp == N, $sformatf("mixed: %0d echo replies, %0d UDP, %0d packets of the test bench", n_pong, n_udp, n_tcp));
+  endtask
+`endif
+
+  //---------------------------------------------------------------------------
+  // tests
 
   // IP packets in both directions: each length (each position of the end in a word),
   // header with options, what ip_handler has to drop, frames that end inside the headers
@@ -425,8 +742,26 @@ module tb_ip_arp;
     rxf = eth_wrap(MY_MAC, peer_mac(A), make_ip(peer_ip(A), MY_IP, 700, 8'h50, 1));
     txp = make_ip(MY_IP, peer_ip(A), 700, 8'h58, 0);
     fork
+`ifdef TB_STACK
+      // the reset meets a packet for TCP, a ping or a datagram, in the cores or on the way out
+      begin
+        for (int i = 0; i < 2; i++) begin
+          case ((off + i) % 3)
+            0: rx(rxf);
+            1: ping(A, MY_IP, MY_MAC, 600, 16'h500);
+            2: rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, make_udp(16'd4300, UDP_PORT, 600, 8'h33))));
+          endcase
+        end
+        rx(rxf);
+      end
+      begin
+        if (off % 2) udp_send(peer_ip(A), 16'd6400, UDP_PORT, payload_of(700, 8'h44));
+        tx(txp); tx(txp); tx(txp);
+      end
+`else
       begin rx(rxf); rx(rxf); rx(rxf); end
       begin tx(txp); tx(txp); tx(txp); end
+`endif
       begin repeat (off) @(posedge ap_clk); ap_rst_n = 0; end
     join
     repeat (20) @(posedge ap_clk);
@@ -442,7 +777,7 @@ module tb_ip_arp;
       drive(1, txp, REST_WORD);
     join
     repeat (300) @(posedge ap_clk);
-    arp_q.delete(); ip_q.delete(); tcp_q.delete();
+    arp_q.delete(); ip_q.delete(); tcp_q.delete(); urx_q.delete(); urx_meta_q.delete();
     // now it has to work
     rx(make_arp(0, peer_mac(A), peer_ip(A), MY_IP));
     expect_arp(1, peer_mac(A), peer_ip(A), 300, $sformatf("reset at %0d: ARP request", off));
@@ -461,6 +796,17 @@ module tb_ip_arp;
     p = make_ip(MY_IP, peer_ip(A), 100, 8'h78, 0);
     tx(p);
     expect_ip(p, peer_mac(A), 300, $sformatf("reset at %0d: 2nd tx packet", off), t1);
+`ifdef TB_STACK
+    rx(make_arp(1, peer_mac(A), peer_ip(A), if_ip(0)));
+    for (int i = 0; i < 2; i++) begin
+      ping(A, MY_IP, MY_MAC, 100 + 50*i, 16'h600 + i);
+      expect_pong(A, MY_IP, MY_MAC, 100 + 50*i, 16'h600 + i, 1000, $sformatf("reset at %0d: ping %0d", off, i));
+      rx(eth_wrap(MY_MAC, peer_mac(A), make_ip_proto(peer_ip(A), MY_IP, 8'd17, make_udp(16'd4400 + i, UDP_PORT, 90 + 40*i, 8'h66 + i))));
+      expect_udp_rx(A, 16'd4400 + i, payload_of(90 + 40*i, 8'h66 + i), 1000, $sformatf("reset at %0d: UDP rx %0d", off, i));
+      udp_send(peer_ip(A), 16'd6500 + i, UDP_PORT, payload_of(80 + 30*i, 8'h77 + i));
+      expect_udp_tx(A, 16'd6500 + i, UDP_PORT, payload_of(80 + 30*i, 8'h77 + i), 1000, $sformatf("reset at %0d: UDP tx %0d", off, i));
+    end
+`endif
     if (err_count != e0) $display("[%0d] TB-RESET-FAIL: reset at cycle %0d", cycle, off);
     do_reset();
   endtask
@@ -489,13 +835,19 @@ module tb_ip_arp;
       "miss_backlog" : test_miss_backlog();
       "miss_timeout" : test_miss_timeout();
       "gateway"      : test_gateway();
+`ifdef TB_STACK
+      "ping"         : test_ping();
+      "udp_rx"       : test_udp_rx();
+      "udp_tx"       : test_udp_tx();
+      "mixed"        : test_mixed();
+`endif
       "reset_sweep"  : test_reset_sweep();
     endcase
     $display("=== %s: %s ===", name, err_count == e ? "PASS" : "FAIL");
   endtask
 
   // a hang of the cores must not hang the simulation
-  always @(posedge ap_clk) if (cycle == 3_000_000) begin
+  always @(posedge ap_clk) if (cycle == 6_000_000) begin
     $display("[%0d] TB-ERROR: watchdog", cycle);
     $display("TB-RESULT: FAIL (watchdog)");
     $finish;
@@ -509,6 +861,12 @@ module tb_ip_arp;
     run("miss_backlog");
     run("miss_timeout");
     run("gateway");
+`ifdef TB_STACK
+    run("ping");
+    run("udp_rx");
+    run("udp_tx");
+    run("mixed");
+`endif
     run("reset_sweep");
     $display("TB-RESULT: %s (%0d errors)", err_count == 0 ? "PASS" : "FAIL", err_count);
     $finish;
