@@ -158,3 +158,7 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
   ARP 要求は従来どおりそのインターフェースのアドレスから出る。`sim/ip_rtl` は `MULTI_IF=1 IFID=<n>` で実行し、インターフェース 0 と 2 で全 PASS。
   配置配線後 (3.2ns) は `arp_server_subnet` が WNS +0.271 → +0.411ns、LUT 1,699 → 1,966、RAMB18 3 → 5。
   `ip_handler` (+0.157 → +0.177ns) と `mac_ip_encode` (+0.141 → +0.208ns) のリソースはほぼ変わらない
+- その後の修正 (保留中にパケットが溜まると `mac_ip_encode` が固まる件、保留の2個目以降が破棄される件) と `ip_handler` / `mac_ip_encode` の
+  64bit 対応も入っている。`sim/ip_rtl` は 512bit・64bit (`TB_W=64`) とも、インターフェース 0 と 2 で全7テスト PASS。
+  配置配線後の WNS は 512bit 3.2ns で `arp_server_subnet` +0.334 / `ip_handler` +0.177 / `mac_ip_encode` +0.117ns、
+  64bit 6.4ns で +2.685 / +3.375 / +3.123ns (LUT は 64bit で 2,041 / 2,167 / 1,548)
