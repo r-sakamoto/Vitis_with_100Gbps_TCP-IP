@@ -346,6 +346,13 @@ module tb_toe_top;
     end
   end
 
+  // TX buffer read data: words taken by the TOE and cycles a valid word had to wait
+  int txrd_xfer = 0, txrd_stall = 0;
+  always @(posedge ap_clk)
+    if (ap_rst_n && txrd_tvalid) begin
+      if (txrd_tready) txrd_xfer++; else txrd_stall++;
+    end
+
   // read data path
   initial begin
     txrd_tvalid <= 0; txrd_tdata <= '0; txrd_tkeep <= '0; txrd_tstrb <= '0; txrd_tlast <= 0;
@@ -2962,6 +2969,157 @@ module tb_toe_top;
     repeat (2000) @(posedge ap_clk);
   endtask
 `endif
+
+
+  // NetRV (U25) feedback: data segments whose TCP options fill whole bus words (an even number of
+  // 32-bit words at 64 bit, e.g. timestamps + SACK blocks from Linux) lost their first payload
+  // word in drop_optional_header_fields. Every option length 0..10 words x payload lengths.
+  task automatic test_rx_tcp_options();
+    bytes_t pay, opts;
+    bit ok;
+    notif_t n;
+    byte unsigned rdata[$];
+    bit [15:0] sid;
+    int lens[8] = '{1, 7, 8, 9, 17, 64, 536, 1400};
+    int nseg;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41095);
+    if (err_count) return;
+    nseg = 0;
+    for (int w = 0; w <= 10; w++) begin
+      // no payload: the packet ends inside the options
+      opts = new[4*w];
+      foreach (opts[i]) opts[i] = 8'h01;
+      net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
+                        peer_seq, peer_ack, F_ACK, peer_win, opts, no_bytes()));
+      for (int li = 0; li < 8; li++) begin
+        int len;
+        len = lens[li];
+        // NOPs, or one option of an unknown kind that covers all the words
+        foreach (opts[i]) opts[i] = 8'h01;
+        if (w > 0 && (li & 1)) begin
+          foreach (opts[i]) opts[i] = 8'h5A + i;
+          opts[0] = 8'hFD; opts[1] = 4*w;
+        end
+        pay = gen_payload(len, 8'(8'h21 + w*8 + li));
+        net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
+                          peer_seq, peer_ack, F_ACK, peer_win, opts, pay));
+        wait_notif(n, 200000, ok);
+        if (!ok) begin tb_error($sformatf("no notification: %0d option words, %0d bytes", w, len)); return; end
+        tb_check(n.length == len, $sformatf("%0d option words: notified %0d of %0d bytes", w, n.length, len));
+        if (err_count) return;
+        sid = n.sessionID;
+        peer_seq += len;
+        app_read(sid, len, rdata);
+        if (rdata.size() != len) begin tb_error($sformatf("%0d option words: read %0d of %0d bytes", w, rdata.size(), len)); return; end
+        for (int i = 0; i < len; i++)
+          if (rdata[i] != pay[i]) begin
+            tb_error($sformatf("%0d option words, %0d bytes: mismatch at byte %0d", w, len, i));
+            return;
+          end
+        nseg++;
+      end
+    end
+    tb_info($sformatf("rx_tcp_options: %0d segments with 0..10 option words", nseg));
+    flush_net(3000);
+  endtask
+
+  // NetRV (U25) feedback: an app write above the MSS is sent from the TX buffer and its copy in
+  // the bypass FIFO is discarded. The discard used to hold the memory data (one cycle per word of
+  // the write: half rate). Phase A: 4096 byte writes only, the read data must not wait for the
+  // discard. Phase B: writes above and below the MSS mixed (memory, discard and bypass segments
+  // back to back), the stream has to stay in order.
+  task automatic test_tx_mem_rate();
+    bytes_t p, pay, d;
+    bit ok;
+    notif_t n;
+    bit [15:0] sid;
+    bit [31:0] toe_iss, data_base;
+    int sizes[$];
+    int total, total_a, got, soff, x0, s0, nwr_a;
+    int mixed[16] = '{4096, 100, 4096, 4096, 1460, 3000, 8, 4096, 1461, 1460, 4096, 700, 2920, 1, 4096, 64};
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41096);
+    if (err_count) return;
+    data_base = peer_ack;
+    peer_send_seg(F_ACK, gen_payload(8, 8'h01));
+    wait_notif(n, 200000, ok);
+    tb_check(ok, "data notification");
+    if (!ok) return;
+    sid = n.sessionID;
+    peer_seq += 8;
+    expect_flags(F_ACK, "ACK of 8B", p, 400000, 0);
+    if (err_count) return;
+
+    nwr_a = 12;
+    for (int i = 0; i < nwr_a; i++) sizes.push_back(4096);
+    total_a = nwr_a * 4096;
+    for (int i = 0; i < 16; i++) sizes.push_back(mixed[i]);
+    total = 0;
+    foreach (sizes[i]) total += sizes[i];
+    pay = gen_payload(total, 8'h6D);
+    x0 = txrd_xfer; s0 = txrd_stall;
+
+    fork
+      begin
+        int off;
+        off = 0;
+        foreach (sizes[i]) begin
+          bytes_t w;
+          txrsp_t rsp;
+          int tries;
+          w = new[sizes[i]];
+          foreach (w[k]) w[k] = pay[off + k];
+          tries = 0;
+          forever begin
+            app_send(sid, w, rsp);
+            if (rsp.error == 0) break;
+            tries++;
+            if (tries > 500) begin tb_error($sformatf("write %0d (%0d bytes) never accepted", i, sizes[i])); break; end
+            repeat (1000) @(posedge ap_clk);
+          end
+          off += sizes[i];
+        end
+      end
+    join_none
+
+    got = 0;
+    while (got < total) begin
+      wait_pkt(p, 500000, ok);
+      if (!ok) begin tb_error($sformatf("timeout at stream offset %0d of %0d", got, total)); break; end
+      if (f_payload_len(p) == 0) continue;
+      d = f_payload(p);
+      soff = f_seq(p) - data_base;
+      if (soff != got) begin tb_error($sformatf("segment at offset %0d, expected %0d", soff, got)); break; end
+      tb_check(d.size() <= 1460, $sformatf("segment of %0d bytes", d.size()));
+      for (int i = 0; i < d.size(); i++)
+        if (d[i] !== pay[soff + i]) begin
+          tb_error($sformatf("payload mismatch at stream offset %0d", soff + i));
+          break;
+        end
+      if (err_count) break;
+      got += d.size();
+      net_send(make_tcp(PEER_IP, TOE_IP, peer_port, toe_port,
+                        peer_seq, data_base + got, F_ACK, peer_win, no_bytes(), no_bytes()));
+      if (got >= total_a && x0 >= 0) begin
+        int x, st;
+        x = txrd_xfer - x0; st = txrd_stall - s0;
+        tb_info($sformatf("tx_mem_rate: 4096 byte writes: %0d words read from the TX buffer, %0d cycles waiting", x, st));
+        tb_check(x >= total_a / 8, "the 4096 byte writes are sent from the TX buffer");
+        tb_check(st * 4 < x, $sformatf("TX buffer read data waited %0d cycles for %0d words", st, x));
+        x0 = -1;
+      end
+    end
+    wait fork;
+    if (err_count) return;
+    tb_info($sformatf("tx_mem_rate: %0d bytes in order; in all %0d words from the TX buffer, %0d cycles waiting",
+                      total, txrd_xfer, txrd_stall));
+    flush_net(3000);
+  endtask
 
   // B5 regression (issues #42/#43): the SYN option parser must survive
   // malformed / exotic option lists and clamp window-scale shifts > 14.
@@ -5601,6 +5759,8 @@ module tb_toe_top;
       "half_close"     : test_half_close();
       "soft_reset"     : test_soft_reset();
       "tx_space"       : test_tx_space();
+      "rx_tcp_options" : test_rx_tcp_options();
+      "tx_mem_rate"    : test_tx_mem_rate();
 `ifdef NO_RX_BYPASS
       "rx_ooo_overlap" : test_rx_ooo_overlap();
       "big_gap_fill"   : test_big_gap_fill();
