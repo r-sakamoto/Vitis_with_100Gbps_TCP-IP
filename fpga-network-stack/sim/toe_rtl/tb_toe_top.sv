@@ -79,6 +79,17 @@ module tb_toe_top;
   // network out
   wire [63:0] m_tcp_tdata;  wire [7:0] m_tcp_tkeep, m_tcp_tstrb; wire m_tcp_tlast;
   wire        m_tcp_tvalid; reg  m_tcp_tready;
+  // network streams at the TOE: those of the test bench, or with TB_IPSTACK the IP layer
+  // cores in between (tb_ipstack.svh)
+  wire [63:0] dut_s_tdata; wire [7:0] dut_s_tkeep; wire dut_s_tlast, dut_s_tvalid, dut_s_tready;
+  wire [63:0] dut_m_tdata; wire [7:0] dut_m_tkeep; wire dut_m_tlast, dut_m_tvalid, dut_m_tready;
+  assign m_tcp_tstrb = m_tcp_tkeep;
+`ifndef TB_IPSTACK
+  assign dut_s_tdata = s_tcp_tdata; assign dut_s_tkeep = s_tcp_tkeep; assign dut_s_tlast = s_tcp_tlast;
+  assign dut_s_tvalid = s_tcp_tvalid; assign s_tcp_tready = dut_s_tready;
+  assign m_tcp_tdata = dut_m_tdata; assign m_tcp_tkeep = dut_m_tkeep; assign m_tcp_tlast = dut_m_tlast;
+  assign m_tcp_tvalid = dut_m_tvalid; assign dut_m_tready = m_tcp_tready;
+`endif
   // tx mem write
   wire [71:0] txwr_cmd_tdata;  wire txwr_cmd_tvalid;  reg txwr_cmd_tready;
   wire [63:0] txwr_tdata; wire [7:0] txwr_tkeep, txwr_tstrb; wire txwr_tlast;
@@ -132,12 +143,12 @@ module tb_toe_top;
   //---------------------------------------------------------------------------
   toe_top dut (
     .ap_clk(ap_clk), .ap_rst_n(ap_rst_n),
-    .s_axis_tcp_data_TDATA(s_tcp_tdata), .s_axis_tcp_data_TKEEP(s_tcp_tkeep),
-    .s_axis_tcp_data_TSTRB(s_tcp_tstrb), .s_axis_tcp_data_TLAST(s_tcp_tlast),
-    .s_axis_tcp_data_TVALID(s_tcp_tvalid), .s_axis_tcp_data_TREADY(s_tcp_tready),
-    .m_axis_tcp_data_TDATA(m_tcp_tdata), .m_axis_tcp_data_TKEEP(m_tcp_tkeep),
-    .m_axis_tcp_data_TSTRB(m_tcp_tstrb), .m_axis_tcp_data_TLAST(m_tcp_tlast),
-    .m_axis_tcp_data_TVALID(m_tcp_tvalid), .m_axis_tcp_data_TREADY(m_tcp_tready),
+    .s_axis_tcp_data_TDATA(dut_s_tdata), .s_axis_tcp_data_TKEEP(dut_s_tkeep),
+    .s_axis_tcp_data_TSTRB(dut_s_tkeep), .s_axis_tcp_data_TLAST(dut_s_tlast),
+    .s_axis_tcp_data_TVALID(dut_s_tvalid), .s_axis_tcp_data_TREADY(dut_s_tready),
+    .m_axis_tcp_data_TDATA(dut_m_tdata), .m_axis_tcp_data_TKEEP(dut_m_tkeep),
+    .m_axis_tcp_data_TSTRB(), .m_axis_tcp_data_TLAST(dut_m_tlast),
+    .m_axis_tcp_data_TVALID(dut_m_tvalid), .m_axis_tcp_data_TREADY(dut_m_tready),
     .m_axis_txwrite_cmd_TDATA(txwr_cmd_tdata), .m_axis_txwrite_cmd_TVALID(txwr_cmd_tvalid), .m_axis_txwrite_cmd_TREADY(txwr_cmd_tready),
     .m_axis_txread_cmd_TDATA(txrd_cmd_tdata), .m_axis_txread_cmd_TVALID(txrd_cmd_tvalid), .m_axis_txread_cmd_TREADY(txrd_cmd_tready),
     .m_axis_txwrite_data_TDATA(txwr_tdata), .m_axis_txwrite_data_TKEEP(txwr_tkeep),
@@ -211,6 +222,10 @@ module tb_toe_top;
       $display("[%0t] TB-CHECK-OK  : %s", $time, msg);
     end
   endfunction
+
+`ifdef TB_IPSTACK
+  `include "tb_ipstack.svh"
+`endif
 
   //---------------------------------------------------------------------------
   // Session lookup CAM model
@@ -6080,6 +6095,9 @@ module tb_toe_top;
     endcase
 
     repeat (100) @(posedge ap_clk);
+`ifdef TB_IPSTACK
+    ipstack_final_check();
+`endif
     $display("=====================================================");
     if (err_count == 0) $display("  TEST %s : PASS", testname);
     else                $display("  TEST %s : FAIL (%0d errors)", testname, err_count);

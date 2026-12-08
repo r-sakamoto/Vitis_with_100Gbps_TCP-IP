@@ -7,6 +7,11 @@
 #   DUMP=1 ./run_sim.sh <test>   # also dump VCD (tb_toe_top.vcd in run dir)
 #   IFID=2 ./run_sim.sh          # run the tests on local interface 2 (default 0)
 #
+#   IPSTACK=1 ./run_sim.sh       # the whole 64 bit stack: the IP layer cores (ip_handler,
+#                                # arp_server_subnet, mac_ip_encode, icmp_server, ipv4, udp) between the
+#                                # test bench and the TOE, see tb_ipstack.svh. Needs their 64 bit RTL
+#                                # in IP_HLS_DIR (default ../../buildip64/hls). NO_BG=1: no background traffic
+#
 # Tests: passive_open active_open rx_out_of_order fast_retransmit
 #        rst_handling zero_window
 #
@@ -28,6 +33,17 @@ if [ -n "${NO_RX_BYPASS}" ]; then
     WORK_TAG=${WORK_TAG:-_nb}
 fi
 RTL_DIR=${RTL_DIR:-${REPO_ROOT}/build10g/hls/toe/toe_prj/solution1/syn/verilog}
+IP_RTL=""
+if [ -n "${IPSTACK}" ]; then
+    TB_DEFINES="${TB_DEFINES} -d TB_IPSTACK"
+    IP_HLS_DIR=${IP_HLS_DIR:-${REPO_ROOT}/buildip64/hls}
+    for m in ip_handler arp_server_subnet mac_ip_encode icmp_server ipv4 udp; do
+        V=${IP_HLS_DIR}/$m/${m}_prj/solution1/syn/verilog
+        [ -f "$V/${m}_top.v" ] || { echo "ERROR: no RTL of $m in $V" >&2; exit 1; }
+        IP_RTL="${IP_RTL} $V"
+    done
+    WORK_TAG=${WORK_TAG}_ips
+fi
 
 ALL_TESTS="passive_open active_open rx_out_of_order fast_retransmit rst_handling zero_window port_release opt_parser_robust buffer_wrap window_update pure_fin_close mss_option tx_segmentation tx_seg_wr_latency soft_reset tx_space fast_recovery sack_selective_rtx half_close ts_negotiate paws_drop time_wait_ack isn_quality sws_avoidance ca_growth sack_multi_rtx listen_close dupack_win_change challenge_ack syn_backlog time_wait_reuse simultaneous_open ecn dsack dsack_undo tx_seq_wrap newreno_partial multi_if multi_if_ooo multi_if_listen"
 # tests that only exist in the RX_DDR_BYPASS=0 build
@@ -50,8 +66,10 @@ mkdir -p "${WORK_DIR}"
 cd "${WORK_DIR}"
 
 # $readmemh in the HLS RTL uses relative "./*.dat" paths
-for f in "${RTL_DIR}"/*.dat; do
-    ln -sf "$f" .
+for d in "${RTL_DIR}" ${IP_RTL}; do
+    for f in "$d"/*.dat; do
+        [ -e "$f" ] && ln -sf "$f" .
+    done
 done
 
 # ---- compile (only when RTL or TB is newer than the last compile) ----
@@ -60,15 +78,15 @@ NEED_COMPILE=0
 if [ ! -f ${STAMP} ]; then
     NEED_COMPILE=1
 else
-    for f in "${RTL_DIR}"/*.v "${SCRIPT_DIR}"/tb_toe_top.sv; do
+    for f in "${RTL_DIR}"/*.v "${SCRIPT_DIR}"/tb_toe_top.sv "${SCRIPT_DIR}"/tb_ipstack.svh; do
         if [ "$f" -nt ${STAMP} ]; then NEED_COMPILE=1; break; fi
     done
 fi
 
 if [ ${NEED_COMPILE} -eq 1 ]; then
     echo "=== xvlog: compiling RTL + TB ==="
-    xvlog "${RTL_DIR}"/*.v > xvlog_rtl.log 2>&1 || { tail -30 xvlog_rtl.log; exit 1; }
-    xvlog -sv ${TB_DEFINES} "${SCRIPT_DIR}/tb_toe_top.sv" > xvlog_tb.log 2>&1 || { tail -40 xvlog_tb.log; exit 1; }
+    xvlog "${RTL_DIR}"/*.v $(for d in ${IP_RTL}; do echo "$d"/*.v; done) > xvlog_rtl.log 2>&1 || { tail -30 xvlog_rtl.log; exit 1; }
+    xvlog -sv ${TB_DEFINES} -i "${SCRIPT_DIR}" "${SCRIPT_DIR}/tb_toe_top.sv" > xvlog_tb.log 2>&1 || { tail -40 xvlog_tb.log; exit 1; }
     echo "=== xelab: elaborating ==="
     xelab tb_toe_top -s tb_toe_snap --timescale 1ns/1ps -stats \
         > xelab.log 2>&1 || { tail -40 xelab.log; exit 1; }
@@ -87,6 +105,7 @@ for t in ${TESTS}; do
     PLUSARGS=(--testplusarg "TESTNAME=$t")
     if [ -n "${IFID}" ]; then PLUSARGS+=(--testplusarg "IFID=${IFID}"); fi
     if [ -n "${DUMP}" ]; then PLUSARGS+=(--testplusarg "DUMP"); fi
+    if [ -n "${NO_BG}" ]; then PLUSARGS+=(--testplusarg "NO_BG"); fi
     xsim tb_toe_snap -R "${PLUSARGS[@]}" > "xsim_${t}.log" 2>&1 || true
     if grep -q "TEST $t : PASS" "xsim_${t}.log"; then
         echo "    PASS"
