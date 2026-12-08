@@ -280,7 +280,7 @@ end
 // from the stack
 int ips_n_arp_req = 0, ips_n_tcp = 0;
 int ips_n_ping = 0, ips_n_pong = 0, ips_n_urx_sent = 0, ips_n_urx = 0, ips_n_utx_sent = 0, ips_n_utx = 0;
-typedef struct { bit [15:0] seq; int len; } ips_exp_t;
+typedef struct { bit [15:0] seq; int len; bit [31:0] ip; } ips_exp_t;   // ip: the local address a ping went to
 ips_exp_t ips_pong_exp[$], ips_urx_exp[$], ips_utx_exp[$];
 ips_frame_t ips_txq[$];        // packets of the TOE for the test bench
 ips_bytes_t ips_net_acc, ips_arp_acc, ips_urx_acc, ips_tx_cur;
@@ -329,7 +329,7 @@ task automatic ips_handle_ip(input ips_bytes_t f);
       x = ips_pong_exp.pop_front();
       e = ips_echo(0, x.seq, x.len);
       if (f.size() != 34 + e.size()) same = 0; else foreach (e[i]) if (f[34 + i] != e[i]) same = 0;
-      if (!same || sip != TOE_IP || dip != IPS_BG_IP)
+      if (!same || sip != x.ip || dip != IPS_BG_IP)
         tb_error($sformatf("IPSTACK: echo reply %0d wrong (%0d bytes, %08h -> %08h)", x.seq, f.size(), sip, dip));
       ips_n_pong++;
     end
@@ -422,7 +422,7 @@ always @(posedge ap_clk) begin
       ips_bg_count = 0; ips_bg_n++;
       u.delete(); fr.b.delete();   // the variables of this block are static
       // ping
-      x.seq = 16'(ips_bg_n); x.len = (ips_bg_n * 37) % 400;
+      x.seq = 16'(ips_bg_n); x.len = (ips_bg_n * 37) % 400; x.ip = TOE_IP;
       ips_rx_frame(ips_eth(ips_if_mac(ips_if_of(TOE_IP)), ips_peer_mac(IPS_BG_IP), ips_ip(IPS_BG_IP, TOE_IP, 8'd1, ips_echo(8, x.seq, x.len))));
       ips_pong_exp.push_back(x); ips_n_ping++;
       // datagram for the UDP application
