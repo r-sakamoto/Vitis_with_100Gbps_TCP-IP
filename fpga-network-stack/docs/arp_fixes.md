@@ -119,6 +119,18 @@ FIFO の中身は消えるのに前段・後段の状態は残るため、メタ
 UDP アプリ側のメタ情報 (176bit) の注意: 相手アドレスの位置が送信と受信で違う (既存の仕様)。
 送信 (`s_axis_tx_meta`) は `[127:96]`、受信 (`m_axis_rx_meta`) は `[31:0]`。受信の length は UDP ヘッダ 8 バイトを含み、送信の length はペイロード長。
 
+### TOE を含めた 64bit スタック全体
+
+`sim/toe_rtl` の TOE の全回帰を、64bit の6コアを通して実行した (`IPSTACK=1`、構成は `sim/toe_rtl/README.md`)。
+テスト中は背景で ping と UDP 送受信を流し、全数を照合する。
+
+| 構成 | 結果 |
+|---|---|
+| RX_DDR_BYPASS=1 | 37/37 PASS |
+| RX_DDR_BYPASS=0 | 42/42 PASS |
+
+TOE と IP 層のコアに、この構成で新しく見つかった不具合はない。タイマ短縮ビルドのタイマ系テストは、この構成では実行していない。
+
 ## リソースとタイミング
 
 各コア単体を Vivado 2022.1 で out-of-context 合成・配置配線 (xcvc1902-vsvd1760-2MP-e-S, 512bit, 3.2ns, 1シード)。
@@ -156,8 +168,8 @@ UDP アプリ側のメタ情報 (176bit) の注意: 相手アドレスの位置�
 
 - 実機と Vitis リンクでは未確認 (RTL シミュレーションと OOC 配置配線のみ)
 - `ipv4` / `udp` / `dhcp_client` / `icmp_server` / `ethernet_frame_padding_512` はリセット設定の変更後に HLS 合成が通ることだけ確認
-- 64bit のスタックのテストに TOE は入っていない (TCP 向けの受信パケットは `ip_handler` の出力で、送信パケットはテストベンチから入れて確認)。
-  `dhcp_client` と `ethernet_frame_padding` も入っていない
+- 64bit のスタックのテストに `dhcp_client` と `ethernet_frame_padding` は入っていない。
+  TOE を含めたテストでは、セッション検索 (hash_table) と TX / RX メモリはテストベンチのモデル
 - `icmp_server` の UDP ポート到達不能 / TTL 超過の入力は、network_krnl と同じく未接続。IP オプション付きの ping は試していない
 - 512bit のスタック (network_krnl は `icmp_server` を幅変換 IP 経由でつなぐ) は、この3コアを含めたテストをしていない
 - 128bit / 256bit の `ip_handler` と `mac_ip_encode` は合成できないまま
