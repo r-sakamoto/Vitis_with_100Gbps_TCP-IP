@@ -48,6 +48,24 @@ dup ACKのみ送出(アプリ通知なし。内部の長さ0通知はrxAppNotifi
 ログは `run/xsim_<test>.log`。パケットの送受信は
 `NET->DUT:` / `DUT->NET:` 行としてtcpdump風に出力される。
 
+### IP 層を含めた 64bit スタック全体のテスト (`IPSTACK=1`)
+
+`toe_top` とテストベンチの間に 64bit の `ip_handler` / `arp_server_subnet` / `mac_ip_encode` / `icmp_server` / `ipv4` / `udp` を
+入れ、network_krnl と同じつなぎ方 (ICMP・UDP・TOE を 3:1 で `mac_ip_encode` へ) で全テストを実行する (`tb_ipstack.svh`)。
+
+```sh
+# 前提: IP 層のコアを 64bit でビルドしておく (既定の場所は ../../buildip64/hls、IP_HLS_DIR で変更)
+IPSTACK=1 ./run_sim.sh                       # 全テスト (作業dir: run<WORK_TAG>_ips/)
+IPSTACK=1 NO_RX_BYPASS=1 ./run_sim.sh        # bypass=0
+IPSTACK=1 NO_BG=1 ./run_sim.sh passive_open  # 背景トラフィックなし
+```
+
+- テスト本体は変更なし。テストベンチが出す IP パケットを Ethernet フレーム (60 バイトまでパディング) に包んでスタックに入れ、
+  スタックが出すフレームから Ethernet ヘッダを外してテストに渡す。宛先 / 送信元 MAC と IP ヘッダチェックサムは全フレームで確認する
+- スタックが出す ARP 要求にはテストベンチが応答する。各テストの最初のパケットは ARP 解決待ちで保留されてから出る
+- 背景トラフィック: 2500 サイクルごとに別ホスト (10.0.0.200) から ping と UDP 受信パケットを入れ、アプリ側から UDP を送信する。
+  エコー応答・UDP 受信・UDP 送信の全数と内容を照合し、テスト終了時に不足があれば FAIL
+
 ## テスト一覧
 
 | テスト | 構成 | 内容 |
