@@ -25,6 +25,9 @@
 //=============================================================================
 `timescale 1ns/1ps
 
+// the IP layer cores of tb_ipstack.svh have several local interfaces as well
+`define TB_IPSTACK_MULTI_IF
+
 module tb_toe_top;
 
   //---------------------------------------------------------------------------
