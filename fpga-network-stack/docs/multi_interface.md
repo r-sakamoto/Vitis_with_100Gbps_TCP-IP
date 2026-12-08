@@ -167,3 +167,10 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
 - TOE を含めた 64bit スタック全体 (`sim/toe_rtl` の `IPSTACK=1`、TOE の全回帰を IP 層の6コアを通して実行、背景で ping と UDP 送受信):
   RX_DDR_BYPASS=1 はインターフェース 0 と 3 で 40/40 PASS、RX_DDR_BYPASS=0 はインターフェース 2 と 0 で 45/45 PASS。
   テストベンチは4つのインターフェースそれぞれの MAC / IP で ARP とフレームを確認する。タイマ系 (タイマ短縮ビルド) はこの構成では実行していない
+- U25 の4 IP 版の実機試験からの TOE の修正 2 件 (偶数語の TCP オプションでペイロードの先頭が落ちる件、MSS を超える書込みで
+  TX バッファの読み出しが半速になる件。`docs/u25_tile_feedback.md` の「2回目の取り込み」) も入っている。
+  全回帰 (`rx_tcp_options` / `tx_mem_rate` を含む): RX_DDR_BYPASS=1 はインターフェース 0 と 2 で 42/42 PASS、
+  RX_DDR_BYPASS=0 はインターフェース 3 で 47/47 PASS (インターフェース 0 は追加の 2 本と `tx_segmentation` のみ実行し PASS)。
+  IP 層を通した構成 (`IPSTACK=1`、bypass=0、インターフェース 1) は追加の 2 本と `tx_segmentation` / `multi_if` が PASS。タイマ系は再実行していない。
+  toe_top の配置配線後 (6.4ns、1シード): bypass=1 は WNS +0.645 → +0.487ns、LUT 26,925 → 26,970、レジスタ 37,588 → 37,440。
+  bypass=0 は WNS +0.778 → +0.600ns、LUT 29,899 → 29,881、レジスタ 40,451 → 40,452。WHS は +0.010 / +0.013ns、BRAM は変わらない
