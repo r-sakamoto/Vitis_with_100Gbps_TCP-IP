@@ -601,7 +601,17 @@ void drop_optional_header_fields(	hls::stream<optionalFieldsMeta>&		metaIn,
 #endif
 			if (dataOffset >= WIDTH/32)
 			{
+				// prevWord held only options
 				dataOffset -= WIDTH/32;
+				// NetRV patch 0001: the options ended on the word boundary (an even number of
+				// 32-bit words, e.g. timestamps + SACK blocks from Linux), so currWord is the
+				// first payload word; it used to be dropped, which made the segment 8 bytes
+				// shorter than its length in the meta data
+				if (dataOffset == 0)
+				{
+					sendWord = currWord;
+					dataOut.write(sendWord);
+				}
 			}
 			else if (dataOffset == 0)
 			{
@@ -622,7 +632,7 @@ void drop_optional_header_fields(	hls::stream<optionalFieldsMeta>&		metaIn,
 			if (currWord.last)
 			{
 				state = 0;
-				if (currWord.keep[dataOffset*4] != 0 && dataOffset != 0)
+				if (dataOffset != 0 && (dataOffset*4 < WIDTH/8) && currWord.keep[dataOffset*4] != 0)
 				{
 					state = 2;
 				}

@@ -2075,10 +2075,15 @@ void read_data_stitching(	hls::stream<bool>&			memAccessBreakdown2readPkgStitche
 
 
 //TODO call function only when NODELAY
+// NetRV patch 0002: the duplicate bypass-stream packet of a segmented app write (code 2) is discarded while
+// the payload from memory passes, not before it. Before, the memory data (already valid at the DataMover)
+// waited for one word of discarding per word of the app write: TX from memory ran at half the line rate.
+// tps_discard counts the duplicates still to discard; the bypass stream holds the app writes in order, so a
+// bypass segment (code 1) waits until they are gone.
 template <int WIDTH>
 void read_data_arbiter(stream<net_axis<WIDTH> >&		txBufferReadData,
 #if (TCP_NODELAY)
-					stream<ap_uint<2> >&	txEng_isDDRbypass, //0=from mem, 1=bypass, 2=discard dup then mem
+					stream<ap_uint<2> >&	txEng_isDDRbypass, //0=from mem, 1=bypass, 2=discard dup, and from mem
 					stream<net_axis<WIDTH> >&		txApp2txEng_data_stream,
 #endif
 					stream<net_axis<WIDTH> >&		txEng_tcpSegOut)
@@ -2087,8 +2092,36 @@ void read_data_arbiter(stream<net_axis<WIDTH> >&		txBufferReadData,
 	#pragma HLS INLINE off
 
 	static ap_uint<2>	tps_state = 0; //TODO rename
+	const ap_uint<2> state = tps_state; // this cycle's state
+	net_axis<WIDTH> sendWord;
+	bool send = false;
+#if (TCP_NODELAY)
+	static ap_uint<8>	tps_discard = 0;
+	bool discardMore = false;
+	bool discardDone = false;
+	bool discarding = (tps_discard != 0);
+	// the one reader of the bypass stream: a duplicate to discard, or (state 2, none left) a segment
+	bool bypassSeg = (state == 2) && !discarding;
+	if ((discarding || bypassSeg) && !txApp2txEng_data_stream.empty())
+	{
+		net_axis<WIDTH> currWord = txApp2txEng_data_stream.read();
+		if (bypassSeg)
+		{
+			sendWord = currWord;
+			send = true;
+			if (currWord.last)
+			{
+				tps_state = 0;
+			}
+		}
+		else if (currWord.last)
+		{
+			discardDone = true;
+		}
+	}
+#endif
 
-	switch (tps_state)
+	switch (state)
 	{
 	case 0:
 #if (TCP_NODELAY)
@@ -2099,17 +2132,13 @@ void read_data_arbiter(stream<net_axis<WIDTH> >&		txBufferReadData,
 			{
 				tps_state = 2;
 			}
-			else if (payloadSource == 2)
-			{
-				// oversized app write was segmented and is sent from memory;
-				// the duplicate bypass-stream packet must be discarded first
-				tps_state = 3;
-			}
 			else
 			{
+				// 2: oversized app write, segmented and sent from memory; its duplicate in the
+				// bypass stream is discarded meanwhile
+				discardMore = (payloadSource == 2);
 				tps_state = 1;
 			}
-
 		}
 #else
 		tps_state = 1;
@@ -2119,42 +2148,31 @@ void read_data_arbiter(stream<net_axis<WIDTH> >&		txBufferReadData,
 		if (!txBufferReadData.empty())
 		{
 			net_axis<WIDTH> currWord = txBufferReadData.read();
-			txEng_tcpSegOut.write(currWord);
+			sendWord = currWord;
+			send = true;
 			if (currWord.last)
 			{
 				tps_state = 0;
 			}
 		}
 		break;
-#if (TCP_NODELAY)
-	case 2:
-		if (!txApp2txEng_data_stream.empty())
-		{
-			net_axis<WIDTH> currWord = txApp2txEng_data_stream.read();
-			// std::cout << "ARBITER: ";
-			// printLE(std::cout, currWord);
-			// std::cout << std::endl;
-			txEng_tcpSegOut.write(currWord);
-			if (currWord.last)
-			{
-				tps_state = 0;
-			}
-		}
+	default: // 2: the bypass stream, above
 		break;
-	case 3:
-		// discard one duplicate packet from the bypass stream, then serve the
-		// (segmented) payload from memory
-		if (!txApp2txEng_data_stream.empty())
-		{
-			net_axis<WIDTH> currWord = txApp2txEng_data_stream.read();
-			if (currWord.last)
-			{
-				tps_state = 1;
-			}
-		}
-		break;
-#endif
 	} // switch
+	if (send)
+	{
+		txEng_tcpSegOut.write(sendWord);
+	}
+#if (TCP_NODELAY)
+	if (discardMore && !discardDone)
+	{
+		tps_discard++;
+	}
+	else if (discardDone && !discardMore)
+	{
+		tps_discard--;
+	}
+#endif
 }
 
 
