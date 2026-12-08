@@ -57,6 +57,12 @@ void detect_eth_protocol(	hls::stream<net_axis<WIDTH> >&	dataIn,
 			std::cout << "ether type: " << std::hex << header.getEthertype() << std::endl;
 			metaWritten = true;
 		}
+		// Frame that ends before the header is complete (only with a narrow data path):
+		// one ether type for each frame, an unknown type is dropped
+		else if (word.last && !metaWritten)
+		{
+			etherTypeFifo.write(0);
+		}
 
 		dataOut.write(word);
 		if (word.last)
@@ -158,6 +164,13 @@ void extract_ip_meta(hls::stream<net_axis<WIDTH> >&		dataIn,
 			ipv4Protocol.write(header.getProtocol());
 
 			metaWritten = true;
+		}
+		// Packet that ends before the header is complete (only with a narrow data path):
+		// one set of meta data for each packet, the packet is dropped
+		else if (currWord.last && !metaWritten)
+		{
+			validIpAddressFifo.write(false);
+			ipv4Protocol.write(0);
 		}
 
 		if (currWord.last)
