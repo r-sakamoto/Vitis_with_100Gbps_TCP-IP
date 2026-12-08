@@ -162,3 +162,5 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
   64bit 対応も入っている。`sim/ip_rtl` は 512bit・64bit (`TB_W=64`) とも、インターフェース 0 と 2 で全7テスト PASS。
   配置配線後の WNS は 512bit 3.2ns で `arp_server_subnet` +0.334 / `ip_handler` +0.177 / `mac_ip_encode` +0.117ns、
   64bit 6.4ns で +2.685 / +3.375 / +3.123ns (LUT は 64bit で 2,041 / 2,167 / 1,548)
+- 64bit で `icmp_server` / `ipv4` / `udp` もつないだ構成 (`STACK=1 TB_W=64 MULTI_IF=1 IFID=<n>`) は、インターフェース 0 と 2 で全11テスト PASS。
+  ping は宛先のインターフェースのアドレスから応答が返る。UDP の受信はどのインターフェース宛てでも受け、送信はインターフェース0のアドレスから出る
