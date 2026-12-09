@@ -182,3 +182,13 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
   bypass=0 は WNS +0.600 → +0.739ns、LUT 29,881 → 29,286、レジスタ 40,452 → 41,113。WHS は +0.011 / +0.020ns、BRAM は変わらない。
   IP 層のコアの WNS は 64bit 6.4ns で `arp_server_subnet` +2.970 / `ip_handler` +2.943 / `mac_ip_encode` +2.857ns、
   512bit 3.2ns で +0.444 / +0.155 / +0.087ns (WHS はすべて正)。2026.1 でのビルドはここでは確認していない
+- 初期値のない変数・メンバの整理 (`docs/u25_tile_feedback.md`。2026.1 で `tx_sar_table` の未代入ビットが不定になり、アプリ書込みに応答しなくなる件ほか)
+  も入っている。4インターフェース版に固有の構造体 (`txAppLookupQuery`、`portCheckRequest`、`ifIdInsert`、`listenRequest`、`arpTableRequest` など
+  既定コンストラクタ 10、ローカル変数 5) も同じように直した。2022.1 で再ビルドして確認: 全コアが HLS 合成を通る。
+  `sim/ip_rtl` は 512bit・64bit・6コア接続とも、インターフェース 0 と 2 で全 PASS。`sim/toe_rtl` の全回帰は RX_DDR_BYPASS=1 が
+  TOE 単体 (インターフェース 2) と `IPSTACK=1` (インターフェース 0) で 42/42 PASS、RX_DDR_BYPASS=0 が `IPSTACK=1` (インターフェース 3) で 47/47 PASS
+  (TOE 単体では実行していない)。タイマ系は再実行していない。
+  toe_top の配置配線後 (6.4ns、1シード): bypass=1 は WNS +0.802 / WHS +0.013ns、LUT 26,706、レジスタ 38,082。
+  bypass=0 は WNS +0.703 / WHS +0.014ns、LUT 29,514、レジスタ 41,233。BRAM は変わらない。
+  IP 層のコアの WNS は 64bit 6.4ns で `arp_server_subnet` +2.970 / `ip_handler` +2.943 / `mac_ip_encode` +2.915ns、
+  512bit 3.2ns で +0.461 / +0.162 / +0.087ns (WHS はすべて正)。2026.1 でのビルドはここでは確認していない
