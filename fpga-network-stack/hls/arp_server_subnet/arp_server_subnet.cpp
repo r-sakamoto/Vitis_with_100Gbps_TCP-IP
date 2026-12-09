@@ -198,7 +198,7 @@ void arp_table( stream<arpTableEntry>&    	arpTableInsertFifo,
 	static ap_uint<8>		at_lastIdx = 0;
 	static arpTableEntry	at_lastEntry;
 
-	ap_uint<32>			query_ip;
+	ap_uint<32> query_ip = 0;
 	arpTableEntry		currEntry;
 
 	if (!at_clearIdx[8])

@@ -156,7 +156,7 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 			{
 				usedLengthWithFIN--;
 			}
-			ap_uint<WINDOW_BITS> minWindow;
+			ap_uint<WINDOW_BITS> minWindow = 0;
 #if !(WINDOW_SCALE)
 			if (entry.cong_window < entry.recv_window)
 			{
@@ -168,7 +168,7 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 			}
 #else
 			ap_uint<4> win_shift = entry.win_shift;
-			ap_uint<30> scaled_recv_window;
+			ap_uint<30> scaled_recv_window = 0;
 			scaled_recv_window(win_shift+15, win_shift) = entry.recv_window;
 			if (entry.cong_window < scaled_recv_window)
 			{
@@ -261,7 +261,7 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 			// query still carries a stale value, use the fresh IW instead)
 			ap_uint<WINDOW_BITS> effCongWindow = tst_rxEngUpdate.cong_window;
 #if (WINDOW_SCALE)
-			ap_uint<4> win_shift;
+			ap_uint<4> win_shift = 0;
 			if (tst_rxEngUpdate.writeSsthresh)
 			{
 				// entering fast recovery (RFC 5681): rx engine computed the new threshold
@@ -291,12 +291,12 @@ void tx_sar_table(	stream<rxTxSarQuery>&			rxEng2txSar_upd_req,
 #else
 
 #if (WINDOW_SCALE)
-			ap_uint<30> scaled_recv_window;
+			ap_uint<30> scaled_recv_window = 0;
 			scaled_recv_window(win_shift+15, win_shift) = tst_rxEngUpdate.recv_window;
 #else
 			ap_uint<30> scaled_recv_window = tst_rxEngUpdate.recv_window;
 #endif
-			ap_uint<WINDOW_BITS> minWindow;
+			ap_uint<WINDOW_BITS> minWindow = 0;
 			if (effCongWindow < scaled_recv_window) //tst_rxEngUpdate.recv_window)
 			{
 				minWindow = effCongWindow;

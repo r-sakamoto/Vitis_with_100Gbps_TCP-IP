@@ -38,7 +38,7 @@ void compute_ipv4_checksum(	hls::stream<net_axis<64> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static ap_uint<3> cics_wordCount = 0;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -138,7 +138,7 @@ void compute_ipv4_checksum(	hls::stream<net_axis<128> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static ap_uint<3> cics_wordCount = 0;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -252,7 +252,7 @@ void compute_ipv4_checksum(	hls::stream<net_axis<256> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static ap_uint<3> cics_wordCount = 0;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -430,7 +430,7 @@ void compute_ipv4_checksum(	hls::stream<net_axis<512> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static bool cics_firstWord = true;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -483,7 +483,7 @@ void mac_compute_ipv4_checksum(	hls::stream<net_axis<512> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static bool cics_firstWord = true;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -535,7 +535,7 @@ void ip_handler_compute_ipv4_checksum(	hls::stream<net_axis<512> >&	dataIn,
 	static ap_uint<4> cics_ipHeaderLen;
 	static bool cics_firstWord = true;
 
-	ap_uint<16> temp;
+	ap_uint<16> temp = 0;
 
 	if (!dataIn.empty())
 	{
@@ -602,12 +602,12 @@ void ipv4_checksum_64(	hls::stream<net_axis<64> >&	dataIn,
 		ap_uint<4> headerLeft = firstWord ? (ap_uint<4>) currWord.data(3, 0) : c64_headerLeft;
 		bool written = firstWord ? false : c64_written;
 
-		subSums<4> sums;
+		subSums<4> sums = subSums<4>();
 		for (int i = 0; i < 4; i++)
 		{
 			#pragma HLS unroll
 			ap_uint<17> sum = firstWord ? (ap_uint<17>) 0 : c64_sums.sum[i];
-			ap_uint<16> temp;
+			ap_uint<16> temp = 0;
 			temp(7, 0) = currWord.data(i*16+15, i*16+8);
 			temp(15, 8) = currWord.data(i*16+7, i*16);
 			// the checksum field is the 2nd 16 bit of the 2nd word

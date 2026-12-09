@@ -43,7 +43,7 @@ void sessionIdManager(	stream<ap_uint<14> >&		new_id,
 
 	static ap_uint<14> counter = 0;
 	#pragma HLS reset variable=counter
-	ap_uint<14> sessionID;
+	ap_uint<14> sessionID = 0;
 
 	if (!fin_id.empty())
 	{
@@ -102,7 +102,7 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 	sessionLookupQueryInternal intQuery;
 	rtlSessionLookupReply lupReply;
 	rtlSessionUpdateReply insertReply;
-	ap_uint<16> sessionID;
+	ap_uint<16> sessionID = 0;
 	ap_uint<14> freeID = 0;
 
 	enum slcFsmStateType {LUP_REQ, LUP_RSP, UPD_RSP};
@@ -263,7 +263,7 @@ void reverseLookupTableInterface(	stream<revLupInsert>& revTableInserts,
 	revLupInsert 		insert;
 	fourTuple			toeTuple;
 	threeTupleInternal	releaseTuple;
-	ap_uint<16>			sessionID;
+	ap_uint<16> sessionID = 0;
 
 	if (!revTableInserts.empty())
 	{

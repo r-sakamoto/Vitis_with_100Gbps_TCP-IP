@@ -53,7 +53,8 @@ struct mergedInput
 	eventType		type;
 	bool			stop;
 	bool			isSet;
-	mergedInput() {}
+	mergedInput()
+		:sessionID(0), type(), stop(false), isSet(false) {}
 	mergedInput(ap_uint<16> id, eventType t)
 			:sessionID(id), type(t), stop(false), isSet(true) {}
 	mergedInput(ap_uint<16> id, bool stop)

@@ -52,7 +52,8 @@ struct net_axis
 	ap_uint<D>		data;
 	ap_uint<D/8>	keep;
 	ap_uint<1>		last;
-	net_axis() {}
+	net_axis()
+		:data(0), keep(0), last(0) {}
 	net_axis(ap_uint<D> data, ap_uint<D/8> keep, ap_uint<1> last)
 		:data(data), keep(keep), last(last) {}
 };
@@ -64,7 +65,8 @@ struct routed_net_axis
 	ap_uint<D/8>	keep;
 	ap_uint<1>		last;
 	ap_uint<R>		dest;
-	routed_net_axis() {}
+	routed_net_axis()
+		:data(0), keep(0), last(0), dest(0) {}
 	routed_net_axis(net_axis<D> w, ap_uint<R> r)
 		:data(w.data), keep(w.keep), last(w.last), dest(r) {}
 };
@@ -77,6 +79,7 @@ void convert_net_axis_to_axis(hls::stream<net_axis<WIDTH> >& input,
 
 	net_axis<WIDTH> inputWord;
 	ap_axiu<WIDTH, 0, 0, 0> outputWord;
+	outputWord.strb = 0; // not used; a defined value (0, as Vitis HLS 2022.1 generated it)
 
 	if (!input.empty())
 	{
@@ -116,6 +119,7 @@ void convert_routed_net_axis_to_axis(hls::stream<routed_net_axis<WIDTH, DST> >& 
 
 	routed_net_axis<WIDTH, DST> inputWord;
 	ap_axiu<WIDTH, 0, 0, DST> outputWord;
+	outputWord.strb = 0; // not used; a defined value
 
 	if (!input.empty())
 	{
@@ -131,7 +135,7 @@ void convert_routed_net_axis_to_axis(hls::stream<routed_net_axis<WIDTH, DST> >& 
 template<int D>
 ap_uint<D> reverse(const ap_uint<D>& w)
 {
-	ap_uint<D> temp;
+	ap_uint<D> temp = 0;
 	for (int i = 0; i < D/8; i++)
 	{
 		#pragma HLS UNROLL
@@ -143,7 +147,7 @@ ap_uint<D> reverse(const ap_uint<D>& w)
 template<int D>
 ap_uint<D> reverse_bits(const ap_uint<D>& w)
 {
-	ap_uint<D> temp;
+	ap_uint<D> temp = 0;
 	for (int i = 0; i < D; i++)
 	{
 		#pragma HLS UNROLL
@@ -155,7 +159,7 @@ ap_uint<D> reverse_bits(const ap_uint<D>& w)
 template<int D>
 bool scan(std::istream& inputFile, ap_uint<D>& data)
 {
-	uint16_t temp;
+	uint16_t temp = 0;
 	for (int i = 0; i < D/8; i++)
 	{
 		if (inputFile >> std::hex >> temp)
@@ -174,9 +178,9 @@ bool scan(std::istream& inputFile, ap_uint<D>& data)
 template<int D>
 bool scan(std::istream& inputFile, net_axis<D>& word)
 {
-	uint16_t temp;
-	uint32_t keepTemp;
-	uint16_t lastTemp;
+	uint16_t temp = 0;
+	uint32_t keepTemp = 0;
+	uint16_t lastTemp = 0;
 	for (int i = 0; i < D/8; i++)
 	{
 		if (inputFile >> std::hex >> temp)
@@ -201,7 +205,7 @@ bool scan(std::istream& inputFile, net_axis<D>& word)
 template<int D>
 bool scanLE(std::istream& inputFile, ap_uint<D>& data)
 {
-	uint16_t temp;
+	uint16_t temp = 0;
 	for (int i = (D/8)-1; i >= 0; i--)
 	{
 		if (inputFile >> std::hex >> temp)
@@ -220,9 +224,9 @@ bool scanLE(std::istream& inputFile, ap_uint<D>& data)
 template<int D>
 bool scanLE(std::istream& inputFile, net_axis<D>& word)
 {
-	uint16_t temp;
-	uint32_t keepTemp;
-	uint16_t lastTemp;
+	uint16_t temp = 0;
+	uint32_t keepTemp = 0;
+	uint16_t lastTemp = 0;
 	for (int i = (D/8)-1; i >= 0; i--)
 	{
 		if (inputFile >> std::hex >> temp)
@@ -498,8 +502,8 @@ void rshiftWordByOctet(	uint16_t offset,
 	static bool rs_firstWord = (offset != 0);
 	static T prevWord;
 
-	T currWord;
-	T sendWord;
+	T currWord = T();
+	T sendWord = T();
 
 	sendWord.last = 0;
 	switch (fsmState)
@@ -658,8 +662,8 @@ void stream_merger(	hls::stream<ap_uint<1> >&	originIn,
 
 	enum stateType {IDLE, FWD0, FWD1};
 	static stateType state = IDLE;
-	T word;
-	ap_uint<1> origin;
+	T word = T();
+	ap_uint<1> origin = 0;
 
 	switch (state)
 	{
@@ -837,7 +841,7 @@ void stream_pkg_merger(	hls::stream<ap_uint<1> >&	originIn,
 	enum stateType {IDLE, FWD0, FWD1};
 	static stateType state = IDLE;
 	net_axis<W> currWord;
-	ap_uint<1> origin;
+	ap_uint<1> origin = 0;
 
 	switch (state)
 	{
@@ -916,7 +920,7 @@ void stream_pkg_splitter(	hls::stream<ap_uint<1> >&	destIn,
 	enum stateType {IDLE, FWD0, FWD1};
 	static stateType state = IDLE;
 	net_axis<W> currWord;
-	ap_uint<1> dest;
+	ap_uint<1> dest = 0;
 
 	switch (state)
 	{
@@ -1313,8 +1317,8 @@ void ip_handler_rshiftWordByOctet(	uint16_t offset,
 	static bool rs_firstWord = (offset != 0);
 	static T prevWord;
 
-	T currWord;
-	T sendWord;
+	T currWord = T();
+	T sendWord = T();
 
 	sendWord.last = 0;
 	switch (fsmState)
@@ -1388,8 +1392,8 @@ void udp_rshiftWordByOctet(	uint16_t offset,
 	static bool rs_firstWord = (offset != 0);
 	static T prevWord;
 
-	T currWord;
-	T sendWord;
+	T currWord = T();
+	T sendWord = T();
 
 	sendWord.last = 0;
 	switch (fsmState)

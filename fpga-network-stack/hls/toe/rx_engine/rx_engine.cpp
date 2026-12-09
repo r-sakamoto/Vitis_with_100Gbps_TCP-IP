@@ -323,7 +323,7 @@ void rxCheckTCPchecksum(stream<net_axis<64> >&					dataIn,
 		for (int i = 0; i < 4; i++)
 		{
 #pragma HLS UNROLL
-			ap_uint<16> temp;
+			ap_uint<16> temp = 0;
 			if (currWord.keep.range(i*2+1, i*2) == 0x3)
 			{
 				temp(7, 0) = currWord.data.range(i*16+15, i*16+8);
@@ -473,7 +473,7 @@ void processPseudoHeader(stream<net_axis<WIDTH> >&					dataIn,
 			}
 			if (!metaWritten)
 			{
-				rxEngineMetaData meta;
+				rxEngineMetaData meta = rxEngineMetaData();
 				meta.seqNumb = header.getSeqNumb();
 				meta.ackNumb = header.getAckNumb();
 				meta.winSize = header.getWindowSize();
@@ -703,7 +703,7 @@ void parse_optional_header_fields(	hls::stream<ap_uint<4> >&		dataOffsetIn,
 	case IDLE:
 		if (!dataOffsetIn.empty() && !optionalHeaderFieldsIn.empty())
 		{
-			ap_uint<4> dataOffset;
+			ap_uint<4> dataOffset = 0;
 			dataOffsetIn.read(dataOffset);
 			optionalHeaderFieldsIn.read(fields);
 			remainingBytes = ((ap_uint<6>)dataOffset) * 4;
@@ -1014,7 +1014,7 @@ void rxMetadataHandler(	stream<rxEngineMetaData>&				metaDataFifoIn,
 	static ap_uint<16> mh_srcIpPort;
 
 	fourTuple tuple;
-	bool portIsOpen;
+	bool portIsOpen = false;
 
 	switch (mh_state)
 	{
@@ -1164,7 +1164,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 
 
 	ap_uint<4> control_bits = 0;
-	sessionState tcpState;
+	sessionState tcpState = CLOSED;
 	rxSarEngReply rxSar;
 	rxTxSarReply txSar;
 
@@ -1348,7 +1348,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 								// RFC 5681 fast recovery entry on the 3rd duplicate ACK:
 								// ssthresh = max(FlightSize/2, 2*MSS), cwnd = ssthresh + 3*MSS
 								ap_uint<32> flightSize = txSar.nextByte - txSar.prevAck;
-								ap_uint<WINDOW_BITS> ssthreshNew;
+								ap_uint<WINDOW_BITS> ssthreshNew = 0;
 								if (flightSize > (ap_uint<32>)(4*sessMSS))
 								{
 									ssthreshNew = (ap_uint<WINDOW_BITS>)(flightSize >> 1);
@@ -1548,7 +1548,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 					{
 
 						// Build memory address
-						ap_uint<32> pkgAddr;
+						ap_uint<32> pkgAddr = 0;
 						pkgAddr(31, 30) = 0x0;
 						pkgAddr(29, WINDOW_BITS) = fsm_meta.sessionID(13, 0);
 						pkgAddr(WINDOW_BITS-1, 0) = fsm_meta.meta.seqNumb(WINDOW_BITS-1, 0);
@@ -1744,7 +1744,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 							sarUpd3.dsackLen = oldHead(15, 0);
 							rxEng2rxSar_upd_req.write(sarUpd3);
 							// Build memory address
-							ap_uint<32> pkgAddr;
+							ap_uint<32> pkgAddr = 0;
 							pkgAddr(31, 30) = 0x0;
 							pkgAddr(29, WINDOW_BITS) = fsm_meta.sessionID(13, 0);
 							pkgAddr(WINDOW_BITS-1, 0) = fsm_meta.meta.seqNumb(WINDOW_BITS-1, 0);
@@ -2097,7 +2097,7 @@ void rxTcpFSM(			stream<rxFsmMetaData>&					fsmMetaDataFifo,
 					// Check if there is payload
 					if (fsm_meta.meta.length != 0)
 					{
-						ap_uint<32> pkgAddr;
+						ap_uint<32> pkgAddr = 0;
 						pkgAddr(31, 30) = 0x0;
 						pkgAddr(29, WINDOW_BITS) = fsm_meta.sessionID(13, 0);
 						pkgAddr(WINDOW_BITS-1, 0) = fsm_meta.meta.seqNumb(WINDOW_BITS-1, 0);
@@ -2265,8 +2265,8 @@ void rxPackageDropper(stream<net_axis<WIDTH> >&		dataIn,
 	static bool tpf_first = true;
 	static net_axis<WIDTH> tpf_prev;
 
-	bool drop;
-	ap_uint<17> drop2;
+	bool drop = false;
+	ap_uint<17> drop2 = 0;
 
 	switch (tpf_state) {
 	case READ_DROP1: //Drop1

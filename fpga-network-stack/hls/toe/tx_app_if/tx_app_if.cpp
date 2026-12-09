@@ -75,11 +75,11 @@ void tx_app_if(	stream<ipTuple>&				appOpenConnReq,
 	static taiFsmStateType tai_fsmState = IDLE;
 	static ap_uint<16> tai_closeSessionID;
 
-	ipTuple server_addr;
+	ipTuple server_addr = ipTuple();
 	//fourTuple tuple;
 	sessionLookupReply session;
-	sessionState state;
-	ap_uint<16> freePort;
+	sessionState state = CLOSED;
+	ap_uint<16> freePort = 0;
 	openStatus openSessionStatus;
 
 	if (!appOpenConnReq.empty() && !portTable2txApp_port_rsp.empty())

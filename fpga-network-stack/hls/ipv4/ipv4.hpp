@@ -36,7 +36,8 @@ struct ipv4Meta
 	ap_uint<32> their_address;
 	ap_uint<16> length;
 	//TODO what aobut my address??
-	ipv4Meta() {}
+	ipv4Meta()
+		:their_address(0), length(0) {}
 	ipv4Meta(ap_uint<32> addr, ap_uint<16> len)
 		:their_address(addr), length(len) {}
 	//for IPv6 TODO fix this in the future

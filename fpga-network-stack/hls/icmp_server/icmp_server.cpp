@@ -126,7 +126,7 @@ void check_icmp_checksum(	stream<net_axis<64> >& dataIn,
 			dataOut.write(sendWord);
 			for (int i = 2; i < 4; i++) {
 	#pragma HLS UNROLL
-				ap_uint<16> temp;
+				ap_uint<16> temp = 0;
 					temp(7, 0) = currWord.data.range(i*16+15, i*16+8);
 					temp(15, 8) = currWord.data.range(i*16+7, i*16);
 					cics_sums[i] += temp;
@@ -138,7 +138,7 @@ void check_icmp_checksum(	stream<net_axis<64> >& dataIn,
 		default:
 			for (int i = 0; i < 4; i++) {
 	#pragma HLS UNROLL
-				ap_uint<16> temp;
+				ap_uint<16> temp = 0;
 				if (currWord.keep.range(i*2+1, i*2) == 0x3) {
 					temp(7, 0) = currWord.data.range(i*16+15, i*16+8);
 					temp(15, 8) = currWord.data.range(i*16+7, i*16);
@@ -325,7 +325,7 @@ void dropper(stream<net_axis<64> >& dataIn, stream<bool>& validFifoIn, stream<ne
 
 	static bool d_isFirstWord 	= true;
 	static bool d_drop 			= false;
-	bool d_valid;
+	bool d_valid = false;
 	net_axis<64> currWord;
 
 	if (!dataIn.empty()) {

@@ -37,7 +37,8 @@ struct appNotificationW
 	ap_uint<32>			ipAddress;
 	ap_uint<16>			dstPort;
 	bool				closed;
-	appNotificationW() {}
+	appNotificationW()
+		:sessionID(0), length(0), ipAddress(0), dstPort(0), closed(false) {}
 	appNotificationW(ap_uint<16> id, ap_uint<WINDOW_BITS+1> len, ap_uint<32> addr, ap_uint<16> port)
 				:sessionID(id), length(len), ipAddress(addr), dstPort(port), closed(false) {}
 	appNotificationW(ap_uint<16> id, ap_uint<32> addr, ap_uint<16> port, bool closed)
@@ -55,7 +56,8 @@ struct optionalFieldsMeta
 {
 	ap_uint<4>	dataOffset;
 	ap_uint<1>	syn;
-	optionalFieldsMeta() {}
+	optionalFieldsMeta()
+		:dataOffset(0), syn(0) {}
 	optionalFieldsMeta(ap_uint<4> offset, ap_uint<1> syn)
 		:dataOffset(offset), syn(syn) {}
 };
@@ -65,7 +67,8 @@ struct pseudoMeta
 	ap_uint<32> their_address;
 	ap_uint<32> our_address;
 	ap_uint<16> length;
-	pseudoMeta() {}
+	pseudoMeta()
+		:their_address(0), our_address(0), length(0) {}
 	pseudoMeta(ap_uint<32> src_addr, ap_uint<32> dst_addr, ap_uint<16> len)
 		:their_address(src_addr), our_address(dst_addr), length(len) {}
 };
@@ -115,7 +118,8 @@ struct rxFsmMetaData
 	ap_uint<16>			dstIpPort;
 	rxEngineMetaData	meta; //check if all needed
 	ap_uint<16> 		srcIpPort;
-	rxFsmMetaData() {}
+	rxFsmMetaData()
+		:sessionID(0), srcIpAddress(0), dstIpPort(0), meta(), srcIpPort(0) {}
 	rxFsmMetaData(ap_uint<16> id, ap_uint<32> ipAddr, ap_uint<16> ipPort, rxEngineMetaData meta, ap_uint<16> srcIpPort)
 				:sessionID(id), srcIpAddress(ipAddr), dstIpPort(ipPort), meta(meta), srcIpPort(srcIpPort) {}
 };

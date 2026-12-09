@@ -32,7 +32,8 @@ struct arpTableReply
 {
 	ap_uint<48>	macAddress;
 	bool		hit;
-	arpTableReply() {}
+	arpTableReply()
+		:macAddress(0), hit(false) {}
 	arpTableReply(ap_uint<48> macAdd, bool hit)
 			:macAddress(macAdd), hit(hit) {}
 };

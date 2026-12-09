@@ -97,7 +97,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 	static ap_uint<16> ml_rtMss;
 	static ap_uint<WINDOW_BITS+1> ml_rtStart1, ml_rtEnd1, ml_rtStart2, ml_rtEnd2;
 	static bool ml_rtSkip1, ml_rtSkip2, ml_rtClamp1, ml_rtClamp2;
-	ap_uint<WINDOW_BITS> slowstart_threshold;
+	ap_uint<WINDOW_BITS> slowstart_threshold = 0;
 	static tx_engine_meta meta;
 	rstEvent resetEvent;
 #if (TCP_NODELAY)
@@ -285,7 +285,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 					meta.length = (remaining > sessionMSS) ? sessionMSS : remaining;
 					meta.psh = (remaining <= sessionMSS);
 
-					ap_uint<32> pkgAddr;
+					ap_uint<32> pkgAddr = 0;
 					pkgAddr(31, 30) = 0x00;
 					pkgAddr(29, WINDOW_BITS) = ml_curEvent.sessionID(13, 0);
 					pkgAddr(WINDOW_BITS-1, 0) = ml_curEvent.address + ml_segOffset;
@@ -345,7 +345,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 			if ((!rxSar2txEng_rsp.empty() && !txSar2txEng_upd_rsp.empty()) || ml_sarLoaded)
 			{
 				txTxSarReply txSar;
-				ap_uint<WINDOW_BITS> currLength;
+				ap_uint<WINDOW_BITS> currLength = 0;
 				if (!ml_sarLoaded)
 				{
 					rxSar2txEng_rsp.read(rxSar);
@@ -384,7 +384,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 
 				currLength = (txSar.app - ((ap_uint<WINDOW_BITS>)txSar.not_ackd));
 				// Construct address before modifying txSar.not_ackd
-				ap_uint<32> pkgAddr;
+				ap_uint<32> pkgAddr = 0;
 
 				//pkgAddr(31, 30) = 0x01;
 				pkgAddr(31, 30) = 0x00; //TODO: this is combined with addr offset calculation in mem_inf to separate rx and tx
@@ -975,7 +975,7 @@ void metaLoader(hls::stream<extendedEvent>&				eventEng2txEng_event,
 				meta.psh = lastSegment;
 
 				// Construct address from the current retransmit position
-				ap_uint<32> pkgAddr;
+				ap_uint<32> pkgAddr = 0;
 				pkgAddr(31, 30) = 0x00; //TODO: this is combined with addr offset calculation in mem_inf to separate rx and tx
 				pkgAddr(29, WINDOW_BITS) = ml_curEvent.sessionID(13, 0);
 				pkgAddr(WINDOW_BITS-1, 0) = ml_rtSeq(WINDOW_BITS-1, 0);

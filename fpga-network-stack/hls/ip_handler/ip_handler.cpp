@@ -320,7 +320,7 @@ void cut_length(hls::stream<net_axis<512> > &dataIn, hls::stream<net_axis<512> >
 			net_axis<512> currWord = dataIn.read();
 
 
-			ap_uint<16> totalLength;
+			ap_uint<16> totalLength = 0;
 			totalLength(7, 0) = currWord.data(31, 24);
 			totalLength(15, 8) = currWord.data(23, 16);
 

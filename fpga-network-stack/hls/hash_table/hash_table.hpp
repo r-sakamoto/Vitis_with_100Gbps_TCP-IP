@@ -56,7 +56,7 @@ struct htLookupReq
 {
    ap_uint<K>  key;
    lookupSource  source;
-   htLookupReq<K>() {}
+   htLookupReq<K>() :key(0), source() {}
    htLookupReq<K>(ap_uint<K> key, lookupSource source)
       :key(key), source(source) {}
 };
@@ -79,7 +79,7 @@ struct htUpdateReq
    ap_uint<K>  key;
    ap_uint<V>  value;
    lookupSource  source;
-   htUpdateReq<K,V>() {}
+   htUpdateReq<K,V>() :op(), key(0), value(0), source() {}
    htUpdateReq<K,V>(kvOperation op, ap_uint<K> key, ap_uint<V> value, lookupSource source)
       :op(op), key(key), value(value), source(source) {}
 };
@@ -100,7 +100,7 @@ struct htEntry
    ap_uint<K>  key;
    ap_uint<V>  value;
    bool        valid;
-   htEntry<K,V>() {}
+   htEntry<K,V>() :key(0), value(0), valid(false) {}
    htEntry<K,V>(ap_uint<K> key, ap_uint<V> value)
       :key(key), value(value), valid(true) {}
 };

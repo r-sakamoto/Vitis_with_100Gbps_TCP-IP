@@ -48,7 +48,7 @@ void two_complement_subchecksums(hls::stream<net_axis<WIDTH> >&		dataIn,
 		{
          #pragma HLS UNROLL
 
-			ap_uint<16> temp;
+			ap_uint<16> temp = 0;
 			if (currWord.keep(i*2+1, i*2) == 0x3)
 			{
 				temp(7, 0) = currWord.data(i*16+15, i*16+8);

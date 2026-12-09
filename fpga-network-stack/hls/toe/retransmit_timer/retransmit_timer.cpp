@@ -75,10 +75,10 @@ void retransmit_timer(	stream<rxRetransmitTimerUpdate>&	rxEng2timer_clearRetrans
 	static rxRetransmitTimerUpdate	rt_update;
 	TOE_CLEAR_AFTER_RESET(rt, MAX_SESSIONS, retransmitTimerTable[clrIdx] = retransmitTimerEntry();)
 
-	retransmitTimerEntry	currEntry;
+	retransmitTimerEntry currEntry = retransmitTimerEntry();
 	ap_uint<1> operationSwitch = 0;
 	txRetransmitTimerSet	set;
-	ap_uint<16>				currID;
+	ap_uint<16> currID = 0;
 
 	if (rt_waitForWrite && rt_update.sessionID != rt_prevPosition) //TODO maybe prevprev too
 	{

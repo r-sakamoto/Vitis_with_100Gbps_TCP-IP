@@ -55,7 +55,8 @@ struct arpTableEntry
 	ap_uint<48> macAddress;
 	bool		valid;
 	bool		failed; // no reply to the last ARP request a packet waited for
-	arpTableEntry() {}
+	arpTableEntry()
+		:ipAddress(0), macAddress(0), valid(false), failed(false) {}
 	arpTableEntry(ap_uint<32> protoAdd, ap_uint<48> hwAdd, bool valid)
 		:ipAddress(protoAdd), macAddress(hwAdd), valid(valid), failed(false) {}
 	arpTableEntry(ap_uint<32> protoAdd, ap_uint<48> hwAdd, bool valid, bool failed)
@@ -66,7 +67,8 @@ struct arpTableReply
 {
 	ap_uint<48> macAddress;
 	bool		hit;
-	arpTableReply() {}
+	arpTableReply()
+		:macAddress(0), hit(false) {}
 	arpTableReply(ap_uint<48> macAdd, bool hit)
 			:macAddress(macAdd), hit(hit) {}
 };
@@ -76,7 +78,8 @@ struct arpReplyMeta
 	ap_uint<48>   srcMacAddr;
 	ap_uint<48>   senderHwAddr;
 	ap_uint<32>   senderProtoAddr;
-	arpReplyMeta() {}
+	arpReplyMeta()
+		:srcMacAddr(0), senderHwAddr(0), senderProtoAddr(0) {}
 	arpReplyMeta(ap_uint<48> srcMacAddr, ap_uint<48> senderHwAddr, ap_uint<32> senderProtoAddr)
 		:srcMacAddr(srcMacAddr), senderHwAddr(senderHwAddr), senderProtoAddr(senderProtoAddr) {}
 };

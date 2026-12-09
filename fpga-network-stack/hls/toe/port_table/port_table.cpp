@@ -56,7 +56,7 @@ void listening_port_table(	stream<ap_uint<16> >&	rxApp2portTable_listen_req,
 	#pragma HLS DEPENDENCE variable=listeningPortTable inter false
 	TOE_CLEAR_AFTER_RESET(lpt, 32768, listeningPortTable[clrIdx(14, 0)] = false;)
 
-	ap_uint<16> currPort;
+	ap_uint<16> currPort = 0;
 
 	if (!rxApp2portTable_listen_req.empty()) //check range, TODO make sure currPort is not equal in 2 consecutive cycles
 	{
@@ -120,8 +120,8 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 	static ap_uint<15>	pt_cursor = 0;
 	TOE_CLEAR_AFTER_RESET(fpt, 32768, freePortTable[clrIdx(14, 0)] = false;)
 
-	ap_uint<16>			currPort;
-	ap_uint<16>			freePort;
+	ap_uint<16> currPort = 0;
+	ap_uint<16> freePort = 0;
 
 	if (!sLookup2portTable_releasePort.empty()) //check range, TODO make sure no acces to same location in 2 consecutive cycles
 	{
@@ -165,8 +165,8 @@ void check_in_multiplexer(	stream<ap_uint<16> >&		rxEng2portTable_check_req,
 	static const bool LT = true;
 	static const bool FT = false;
 	static bool	dst = LT;
-	ap_uint<16>			checkPort;
-	ap_uint<16>			swappedCheckPort;
+	ap_uint<16> checkPort = 0;
+	ap_uint<16> swappedCheckPort = 0;
 
 	// Forward request according to port number, store table to keep order
 	if (!rxEng2portTable_check_req.empty())

@@ -42,7 +42,8 @@ struct eventMeta
 	ap_uint<16> sessionID;
 	ap_uint<16> address;
 	ap_uint<16> length;
-	eventMeta() {}
+	eventMeta()
+		:sessionID(0), address(0), length(0) {}
 	eventMeta(ap_uint<16> id, ap_uint<16> addr, ap_uint<16> len)
 				:sessionID(id), address(addr), length(len) {}
 };
