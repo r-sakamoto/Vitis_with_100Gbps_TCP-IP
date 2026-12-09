@@ -43,7 +43,8 @@ struct dmCmd
 	ap_uint<32>	saddr;
 	ap_uint<4>	tag;
 	ap_uint<4>	rsvd;
-	dmCmd() {}
+	dmCmd()
+		:bbt(0), type(0), dsa(0), eof(0), drr(0), saddr(0), tag(0), rsvd(0) {}
 	//dmCmd(const dmCmd& cmd)
 		//:bbt(cmd.bbt), type(cmd.type), dsa(cmd.dsa), eof(cmd.eof), drr(cmd.drr), saddr(cmd.saddr), tag(cmd.tag), rsvd(cmd.rsvd) {}
 	dmCmd(ap_uint<32> addr, ap_uint<16> len) //TODO length depends on datamover config
@@ -58,7 +59,8 @@ struct routedDmCmd
 	ap_uint<32>	saddr;
 	ap_uint<4>	tag;
 	ap_uint<1>	dest;
-	routedDmCmd() {}
+	routedDmCmd()
+		:bbt(0), saddr(0), tag(0), dest(0) {}
 	routedDmCmd(ap_uint<32> addr, ap_uint<16> len, ap_uint<1> dest=0)
 		:bbt(len), saddr(addr), tag(0), dest(dest) {}
 	routedDmCmd(ap_uint<32> addr, ap_uint<16> len, ap_uint<4> tag, ap_uint<1> dest=0)
@@ -72,18 +74,20 @@ struct dmStatus
 	ap_uint<1>	decerr;
 	ap_uint<1>	slverr;
 	ap_uint<1>	okay;
-	dmStatus() {}
+	dmStatus()
+		:tag(0), interr(0), decerr(0), slverr(0), okay(0) {}
 	dmStatus(bool okay)
-		:okay(okay) {}
+		:okay(okay), tag(0), interr(0), decerr(0), slverr(0) {}
 	dmStatus(bool okay, ap_uint<4> tag)
-		:okay(okay), tag(tag) {}
+		:okay(okay), tag(tag), interr(0), decerr(0), slverr(0) {}
 };
 
 struct memCmd
 {
 	ap_uint<64> addr;
 	ap_uint<32> len;
-	memCmd() {}
+	memCmd()
+		:addr(0), len(0) {}
 	memCmd(ap_uint<64> addr, ap_uint<32> len)
 		:addr(addr), len(len) {}
 };
@@ -92,7 +96,8 @@ struct routedMemCmd
 {
 	memCmd      data;
 	ap_uint<1>	dest;
-	routedMemCmd() {}
+	routedMemCmd()
+		:data(), dest(0) {}
 	routedMemCmd(ap_uint<64> addr, ap_uint<32> len)
 		:data(addr, len), dest(ROUTE_DMA) {}
 	routedMemCmd(ap_uint<64> addr, ap_uint<32> len, axiRoute route)

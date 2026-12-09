@@ -181,7 +181,7 @@ void merge_rx_meta(	stream<ipMeta>&		ipMetaIn,
 #pragma HLS PIPELINE II=1
 #pragma HLS INLINE off
 
-	ipMeta meta0;
+	ipMeta meta0 = ipMeta();
 	udpMeta meta1;
 
 	if (!ipMetaIn.empty() && !udpMetaIn.empty())

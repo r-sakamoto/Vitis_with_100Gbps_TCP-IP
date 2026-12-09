@@ -39,7 +39,7 @@ struct tx_engine_meta //same as rxEngine
 	ap_uint<32> ackNumb;
 	ap_uint<16> window_size;
 #if (WINDOW_SCALE)
-	ap_uint<4>	win_shift;
+	ap_uint<4>	win_shift = 0;
 #endif
 	ap_uint<16> length;
 	ap_uint<1>	ack;
@@ -64,11 +64,11 @@ struct tx_engine_meta //same as rxEngine
 	ap_uint<1>	cwr;
 	// PSH: set on the last segment of an app write / when the unsent data drains
 	ap_uint<1>	psh;
-	tx_engine_meta() : sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0) {}
+	tx_engine_meta() : length(0), sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0), seqNumb(0), ackNumb(0), window_size(0), ack(0), rst(0), syn(0), fin(0), sackStart(0), sackEnd(0), sackStart2(0), sackEnd2(0), tsEcr(0) {}
 	tx_engine_meta(ap_uint<1> ack, ap_uint<1> rst, ap_uint<1> syn, ap_uint<1> fin)
-			:seqNumb(0), ackNumb(0), window_size(0), length(0), ack(ack), rst(rst), syn(syn), fin(fin), sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0) {}
+			:seqNumb(0), ackNumb(0), window_size(0), length(0), ack(ack), rst(rst), syn(syn), fin(fin), sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0), sackStart(0), sackEnd(0), sackStart2(0), sackEnd2(0), tsEcr(0) {}
 	tx_engine_meta(ap_uint<32> seqNumb, ap_uint<32> ackNumb, ap_uint<1> ack, ap_uint<1> rst, ap_uint<1> syn, ap_uint<1> fin)
-			:seqNumb(seqNumb), ackNumb(ackNumb), window_size(0), length(0), ack(ack), rst(rst), syn(syn), fin(fin), sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0) {}
+			:seqNumb(seqNumb), ackNumb(ackNumb), window_size(0), length(0), ack(ack), rst(rst), syn(syn), fin(fin), sack(0), sack2(0), ts(0), ece(0), cwr(0), psh(0), sackStart(0), sackEnd(0), sackStart2(0), sackEnd2(0), tsEcr(0) {}
 };
 
 /** @ingroup tx_engine
@@ -78,7 +78,8 @@ struct twoTuple
 {
 	ap_uint<32> srcIp;
 	ap_uint<32> dstIp;
-	twoTuple() {}
+	twoTuple()
+		:srcIp(0), dstIp(0) {}
 	twoTuple(ap_uint<32> srcIp, ap_uint<32> dstIp)
 				:srcIp(srcIp), dstIp(dstIp) {}
 };

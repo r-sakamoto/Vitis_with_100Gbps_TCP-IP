@@ -66,8 +66,8 @@ void probe_timer(	stream<ap_uint<16> >&		rxEng2timer_clearProbeTimer,
 	static ap_uint<16> pt_position = 0;
 	TOE_CLEAR_AFTER_RESET(prt, MAX_SESSIONS, probeTimerTable[clrIdx] = probe_timer_entry();)
 
-	probe_timer_entry currEntry;
-	ap_uint<16> currID;
+	probe_timer_entry currEntry = probe_timer_entry();
+	ap_uint<16> currID = 0;
 	bool isSet = false;
 	bool isClear = false;
 

@@ -85,7 +85,7 @@ void generate_ipv4( stream<ipv4Meta>&		txEng_ipMetaDataFifoIn,
 
 	ipv4Meta meta;
 	net_axis<WIDTH> currWord;
-	ap_uint<16>  length;
+	ap_uint<16> length = 0;
 
 	switch (gi_state)
 	{
@@ -170,7 +170,7 @@ void ipv4_generate_ipv4( stream<ipv4Meta>&		txEng_ipMetaDataFifoIn,
 
 	ipv4Meta meta;
 	net_axis<WIDTH> currWord;
-	ap_uint<16>  length;
+	ap_uint<16> length = 0;
 
 	switch (gi_state)
 	{

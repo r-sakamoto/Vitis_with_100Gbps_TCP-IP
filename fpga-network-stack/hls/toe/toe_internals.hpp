@@ -134,7 +134,8 @@ struct fourTuple
 	ap_uint<32> dstIp;
 	ap_uint<16> srcPort;
 	ap_uint<16> dstPort;
-	fourTuple() {}
+	fourTuple()
+		:srcIp(0), dstIp(0), srcPort(0), dstPort(0) {}
 	fourTuple(ap_uint<32> srcIp, ap_uint<32> dstIp, ap_uint<16> srcPort, ap_uint<16> dstPort)
 			  : srcIp(srcIp), dstIp(dstIp), srcPort(srcPort), dstPort(dstPort) {}
 };
@@ -147,7 +148,8 @@ struct sessionLookupQuery
 {
 	fourTuple	tuple;
 	bool		allowCreation;
-	sessionLookupQuery() {}
+	sessionLookupQuery()
+		:tuple(), allowCreation(false) {}
 	sessionLookupQuery(fourTuple tuple, bool allowCreation)
 			:tuple(tuple), allowCreation(allowCreation) {}
 };
@@ -157,7 +159,8 @@ struct sessionLookupReply
 	ap_uint<16> sessionID;
 	bool		hit;
 	ap_uint<IF_ID_BITS>	ifId; //interface the query belonged to
-	sessionLookupReply() {}
+	sessionLookupReply()
+		:sessionID(0), hit(false), ifId(0) {}
 	sessionLookupReply(ap_uint<16> id, bool hit)
 			:sessionID(id), hit(hit), ifId(0) {}
 	sessionLookupReply(ap_uint<16> id, bool hit, ap_uint<IF_ID_BITS> ifId)
@@ -174,7 +177,8 @@ struct txAppLookupQuery
 	ap_uint<16> myPort;
 	ap_uint<16> theirPort;
 	ap_uint<IF_ID_BITS> ifId;
-	txAppLookupQuery() {}
+	txAppLookupQuery()
+		:theirIp(0), myPort(0), theirPort(0), ifId(0) {}
 	txAppLookupQuery(ap_uint<32> theirIp, ap_uint<16> myPort, ap_uint<16> theirPort, ap_uint<IF_ID_BITS> ifId)
 			:theirIp(theirIp), myPort(myPort), theirPort(theirPort), ifId(ifId) {}
 };
@@ -189,7 +193,8 @@ struct portCheckRequest
 {
 	ap_uint<16>	port;
 	ap_uint<32>	dstIp;
-	portCheckRequest() {}
+	portCheckRequest()
+		:port(0), dstIp(0) {}
 	portCheckRequest(ap_uint<16> port, ap_uint<32> dstIp)
 		:port(port), dstIp(dstIp) {}
 };
@@ -198,7 +203,8 @@ struct ifIdInsert
 {
 	ap_uint<16> sessionID;
 	ap_uint<IF_ID_BITS> ifId;
-	ifIdInsert() {}
+	ifIdInsert()
+		:sessionID(0), ifId(0) {}
 	ifIdInsert(ap_uint<16> id, ap_uint<IF_ID_BITS> ifId)
 			:sessionID(id), ifId(ifId) {}
 };
@@ -209,7 +215,8 @@ struct stateQuery
 	ap_uint<16> sessionID;
 	sessionState state;
 	ap_uint<1>	write;
-	stateQuery() {}
+	stateQuery()
+		:sessionID(0), state(), write(0) {}
 	stateQuery(ap_uint<16> id)
 				:sessionID(id), state(CLOSED), write(0){}
 	stateQuery(ap_uint<16> id, sessionState state, ap_uint<1> write)
@@ -263,7 +270,8 @@ struct rxSarEngReply : public rxSarEntry
 {
 	ap_uint<WINDOW_BITS> winSpace;  //appd - recvd - 1: receive window left of rcv_nxt
 	ap_uint<WINDOW_BITS> freeSpace; //appd - (highest buffered byte) - 1
-	rxSarEngReply() {}
+	rxSarEngReply()
+		:winSpace(0), freeSpace(0) {}
 	rxSarEngReply(const rxSarEntry& entry)
 		:rxSarEntry(entry)
 	{
@@ -276,10 +284,10 @@ struct rxSarReply
 {
 	ap_uint<32> recvd;
 #if (WINDOW_SCALE)
-	ap_uint<4>	win_shift;
+	ap_uint<4>	win_shift = 0;
 #endif
-	ap_uint<16>	windowSize;
-	ap_uint<WINDOW_BITS>	usedLength;
+	ap_uint<16>	windowSize = 0;
+	ap_uint<WINDOW_BITS>	usedLength = 0;
 	//for SACK block generation on duplicate ACKs (single gap)
 	ap_uint<32> head;
 	ap_uint<32> offset;
@@ -295,7 +303,8 @@ struct rxSarReply
 	bool		dsackValid;
 	ap_uint<32>	dsackStart;
 	ap_uint<16>	dsackLen;
-	rxSarReply() {}
+	rxSarReply()
+		:recvd(0), windowSize(0), usedLength(0), head(0), offset(0), gap(false), head2(0), offset2(0), gap2(false), sackEnabled(false), tsEnabled(false), tsRecent(0), ecnEnabled(false), ecePending(false), dsackValid(false), dsackStart(0), dsackLen(0) {}
 	rxSarReply(rxSarEntry entry)
 #if !(WINDOW_SCALE)
 		:recvd(entry.recvd), head(entry.head), offset(entry.offset), gap(entry.gap), head2(entry.head2), offset2(entry.offset2), gap2(entry.gap2), sackEnabled(entry.sackEnabled), tsEnabled(entry.tsEnabled), tsRecent(entry.tsRecent), ecnEnabled(entry.ecnEnabled), ecePending(entry.ecePending), dsackValid(entry.dsackValid), dsackStart(entry.dsackStart), dsackLen(entry.dsackLen) {}
@@ -308,7 +317,7 @@ struct rxSarRecvd
 {
 	ap_uint<16> sessionID;
 	ap_uint<32> recvd;
-	ap_uint<4>	win_shift; //TODO name
+	ap_uint<4>	win_shift = 0; //TODO name
 	bool		sackEnabled; //only valid on init
 	bool		tsEnabled;   //only valid on init (RFC 7323)
 	ap_uint<1>	tsWrite;     //update tsRecent with the value below
@@ -327,20 +336,21 @@ struct rxSarRecvd
 	ap_uint<32> head2;
 	ap_uint<32> offset2;
 	bool gap2; //set explicitly by the rx FSM after construction
-	rxSarRecvd() {}
+	rxSarRecvd()
+		:sessionID(0), recvd(0), sackEnabled(false), tsEnabled(false), tsWrite(0), tsRecent(0), write(0), init(0), head(0), offset(0), gap(false), head2(0), offset2(0), gap2(false) {}
 	rxSarRecvd(ap_uint<16> id)
-				:sessionID(id), recvd(0), tsEnabled(false), tsWrite(0), write(0), init(0), gap2(false) {}
+				:sessionID(id), recvd(0), tsEnabled(false), tsWrite(0), write(0), init(0), gap2(false), sackEnabled(false), tsRecent(0), head(0), offset(0), gap(false), head2(0), offset2(0) {}
 	rxSarRecvd(ap_uint<16> id, ap_uint<32> recvd)
-				:sessionID(id), recvd(recvd), tsEnabled(false), tsWrite(0), head(0), offset(0), gap(0), write(1), init(0), gap2(false) {}
+				:sessionID(id), recvd(recvd), tsEnabled(false), tsWrite(0), head(0), offset(0), gap(0), write(1), init(0), gap2(false), sackEnabled(false), tsRecent(0), head2(0), offset2(0) {}
 	// rxSarRecvd(ap_uint<16> id, ap_uint<32> recvd, ap_uint<4> win_shift)
 	// 				:sessionID(id), recvd(recvd), win_shift(win_shift), write(1), init(1) {}
 
 	rxSarRecvd(ap_uint<16> id, ap_uint<32> recvd, ap_uint<32> head, ap_uint<32>offset, bool gap)
-				:sessionID(id), recvd(recvd), tsEnabled(false), tsWrite(0), head(head), offset(offset), gap(gap), write(1), init(0), gap2(false) {}
+				:sessionID(id), recvd(recvd), tsEnabled(false), tsWrite(0), head(head), offset(offset), gap(gap), write(1), init(0), gap2(false), sackEnabled(false), tsRecent(0), head2(0), offset2(0) {}
 	rxSarRecvd(ap_uint<16> id, ap_uint<32> recvd, ap_uint<32> head, ap_uint<32>offset, bool gap, ap_uint<4> win_shift)
-				:sessionID(id), recvd(recvd), head(head), offset(offset), gap(gap), win_shift(win_shift), sackEnabled(false), tsEnabled(false), tsWrite(0), write(1), init(1), gap2(false) {}
+				:sessionID(id), recvd(recvd), head(head), offset(offset), gap(gap), win_shift(win_shift), sackEnabled(false), tsEnabled(false), tsWrite(0), write(1), init(1), gap2(false), tsRecent(0), head2(0), offset2(0) {}
 	rxSarRecvd(ap_uint<16> id, ap_uint<32> recvd, ap_uint<32> head, ap_uint<32>offset, bool gap, ap_uint<4> win_shift, bool sackEnabled)
-				:sessionID(id), recvd(recvd), head(head), offset(offset), gap(gap), win_shift(win_shift), sackEnabled(sackEnabled), tsEnabled(false), tsWrite(0), write(1), init(1), gap2(false) {}
+				:sessionID(id), recvd(recvd), head(head), offset(offset), gap(gap), win_shift(win_shift), sackEnabled(sackEnabled), tsEnabled(false), tsWrite(0), write(1), init(1), gap2(false), tsRecent(0), head2(0), offset2(0) {}
 };
 
 struct rxSarAppd
@@ -351,7 +361,8 @@ struct rxSarAppd
 	// read reply only: the free receive window (appd - recvd - 1) is below
 	// half the buffer, a window update is worth an extra ACK
 	ap_uint<1>	winLow;
-	rxSarAppd() {}
+	rxSarAppd()
+		:sessionID(0), appd(0), write(0), winLow(0) {}
 	rxSarAppd(ap_uint<16> id)
 				:sessionID(id), appd(0), write(0), winLow(0) {}
 	rxSarAppd(ap_uint<16> id, ap_uint<WINDOW_BITS> appd)
@@ -414,7 +425,7 @@ struct rxTxSarQuery
 	ap_uint<2>  count;
 	bool		fastRetransmitted;
 #if (WINDOW_SCALE)
-	ap_uint<4>	win_shift;
+	ap_uint<4>	win_shift = 0;
 #endif
 	ap_uint<16> mss; //only valid on init
 	ap_uint<WINDOW_BITS> ssthresh; //only applied when writeSsthresh is set
@@ -442,7 +453,7 @@ struct rxTxSarQuery
 	ap_uint<32>	rtHigh = 0;
 	ap_uint<1> write;
 	ap_uint<1>	init;
-	rxTxSarQuery () {}
+	rxTxSarQuery () :mss(0), sessionID(0), ackd(0), recv_window(0), cong_window(0), count(0), fastRetransmitted(false), ssthresh(0), writeSsthresh(0), ca_acc(0), peerSackStart(0), peerSackEnd(0), peerSackValid(0), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(0), write(0), init(0) {}
 	rxTxSarQuery(ap_uint<16> id)
 				:sessionID(id), ackd(0), recv_window(0), cong_window(0), count(0), fastRetransmitted(false), mss(MSS), ssthresh(0), writeSsthresh(0), ca_acc(0), peerSackStart(0), peerSackEnd(0), peerSackValid(0), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(0), write(0), init(0) {}
 	rxTxSarQuery(ap_uint<16> id, ap_uint<32> ackd, ap_uint<16> recv_win, ap_uint<WINDOW_BITS> cong_win, ap_uint<2> count, bool fastRetransmitted)
@@ -466,7 +477,8 @@ struct txTxSarQuery
 	bool		isRtQuery;
 	ap_uint<1>	cwrClear = 0; //the CWR flag went out on this transmission
 	ap_uint<1>	rtHighWrite = 0; //only store not_ackd as the end of a fast retransmit burst
-	txTxSarQuery() {}
+	txTxSarQuery()
+		:sessionID(0), not_ackd(0), write(0), init(0), finReady(false), finSent(false), isRtQuery(false) {}
 	txTxSarQuery(ap_uint<16> id)
 				:sessionID(id), not_ackd(0), write(0), init(0), finReady(false), finSent(false), isRtQuery(false) {}
 	txTxSarQuery(ap_uint<16> id, ap_uint<32> not_ackd, ap_uint<1> write)
@@ -498,7 +510,8 @@ struct txAppTxSarQuery
 	//ap_uint<16> ackd;
 	ap_uint<WINDOW_BITS> mempt;
 	bool		write;
-	txAppTxSarQuery() {}
+	txAppTxSarQuery()
+		:sessionID(0), mempt(0), write(false) {}
 	txAppTxSarQuery(ap_uint<16> id)
 				:sessionID(id), mempt(0), write(false) {}
 	txAppTxSarQuery(ap_uint<16> id, ap_uint<WINDOW_BITS> pt)
@@ -531,9 +544,10 @@ struct rxTxSarReply
 	ap_uint<32>	undoSeq = 0;
 	ap_uint<32>	recoverSeq = 0;
 	ap_uint<32>	rtHigh = 0;
-	rxTxSarReply() {}
+	rxTxSarReply()
+		:prevAck(0), nextByte(0), cong_window(0), slowstart_threshold(0), count(0), fastRetransmitted(false), mss(0), ca_acc(0), recv_window(0), peerSackStart(0), peerSackEnd(0), peerSackValid(false), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(false) {}
 	rxTxSarReply(ap_uint<32> ack, ap_uint<32> next, ap_uint<WINDOW_BITS> cong_win, ap_uint<WINDOW_BITS> sstresh, ap_uint<2> count, bool fastRetransmitted)
-			:prevAck(ack), nextByte(next), cong_window(cong_win), slowstart_threshold(sstresh), count(count), fastRetransmitted(fastRetransmitted), mss(MSS), ca_acc(0), peerSackStart(0), peerSackEnd(0), peerSackValid(false) {}
+			:prevAck(ack), nextByte(next), cong_window(cong_win), slowstart_threshold(sstresh), count(count), fastRetransmitted(fastRetransmitted), mss(MSS), ca_acc(0), peerSackStart(0), peerSackEnd(0), peerSackValid(false), recv_window(0), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(false) {}
 };
 
 struct txAppTxSarReply
@@ -542,9 +556,10 @@ struct txAppTxSarReply
 	ap_uint<WINDOW_BITS> ackd;
 	ap_uint<WINDOW_BITS> mempt;
 #if (TCP_NODELAY)
-	ap_uint<WINDOW_BITS> min_window;
+	ap_uint<WINDOW_BITS> min_window = 0;
 #endif
-	txAppTxSarReply() {}
+	txAppTxSarReply()
+		:sessionID(0), ackd(0), mempt(0) {}
 #if !(TCP_NODELAY)
 	txAppTxSarReply(ap_uint<16> id, ap_uint<16> ackd, ap_uint<16> pt)
 		:sessionID(id), ackd(ackd), mempt(pt) {}
@@ -558,7 +573,8 @@ struct txAppTxSarPush
 {
 	ap_uint<16> sessionID;
 	ap_uint<WINDOW_BITS> app;
-	txAppTxSarPush() {}
+	txAppTxSarPush()
+		:sessionID(0), app(0) {}
 	txAppTxSarPush(ap_uint<16> id, ap_uint<WINDOW_BITS> app)
 			:sessionID(id), app(app) {}
 };
@@ -568,10 +584,11 @@ struct txSarAckPush
 	ap_uint<16> sessionID;
 	ap_uint<WINDOW_BITS> ackd;
 #if (TCP_NODELAY)
-	ap_uint<WINDOW_BITS> min_window;
+	ap_uint<WINDOW_BITS> min_window = 0;
 #endif
 	ap_uint<1>	init;
-	txSarAckPush() {}
+	txSarAckPush()
+		:sessionID(0), ackd(0), init(0) {}
 #if !(TCP_NODELAY)
 	txSarAckPush(ap_uint<16> id, ap_uint<WINDOW_BITS> ackd)
 		:sessionID(id), ackd(ackd), init(0) {}
@@ -606,9 +623,10 @@ struct txTxSarReply
 	bool		peerSackValid2;
 	bool		ecnEnabled = false;
 	bool		cwrPending = false;
-	txTxSarReply() {}
+	txTxSarReply()
+		:ackd(0), not_ackd(0), usableWindow(0), app(0), usedLength(0), finReady(false), finSent(false), win_shift(0), mss(0), peerSackStart(0), peerSackEnd(0), peerSackValid(false), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(false) {}
 	txTxSarReply(ap_uint<32> ack, ap_uint<32> nack, ap_uint<WINDOW_BITS> usableWindow, ap_uint<WINDOW_BITS> app, ap_uint<WINDOW_BITS> usedLength, bool finReady, bool finSent)
-		:ackd(ack), not_ackd(nack), usableWindow(usableWindow), app(app), usedLength(usedLength), finReady(finReady), finSent(finSent), mss(MSS) {}
+		:ackd(ack), not_ackd(nack), usableWindow(usableWindow), app(app), usedLength(usedLength), finReady(finReady), finSent(finSent), mss(MSS), win_shift(0), peerSackStart(0), peerSackEnd(0), peerSackValid(false), peerSackStart2(0), peerSackEnd2(0), peerSackValid2(false) {}
 };
 
 /** RTT estimation (RFC 6298, Karn's algorithm - no timestamps option) */
@@ -617,7 +635,8 @@ struct rttEvent
 	ap_uint<16> sessionID;
 	ap_uint<32> seq;   //for kind==0: seq number whose ACK completes the sample
 	ap_uint<2>  kind;  //0=sample new data, 1=invalidate (retransmission), 2=init (new connection)
-	rttEvent() {}
+	rttEvent()
+		:sessionID(0), seq(0), kind(0) {}
 	rttEvent(ap_uint<16> id, ap_uint<32> seq, ap_uint<2> kind)
 			:sessionID(id), seq(seq), kind(kind) {}
 };
@@ -626,7 +645,8 @@ struct rttAck
 {
 	ap_uint<16> sessionID;
 	ap_uint<32> ackNumb;
-	rttAck() {}
+	rttAck()
+		:sessionID(0), ackNumb(0) {}
 	rttAck(ap_uint<16> id, ap_uint<32> ack)
 			:sessionID(id), ackNumb(ack) {}
 };
@@ -635,7 +655,8 @@ struct rtoUpdate
 {
 	ap_uint<16> sessionID;
 	ap_uint<32> rto; //in retransmit-timer ticks (1 tick = MAX_SESSIONS cycles)
-	rtoUpdate() {}
+	rtoUpdate()
+		:sessionID(0), rto(0) {}
 	rtoUpdate(ap_uint<16> id, ap_uint<32> rto)
 			:sessionID(id), rto(rto) {}
 };
@@ -643,7 +664,8 @@ struct rtoUpdate
 struct rxRetransmitTimerUpdate {
 	ap_uint<16> sessionID;
 	bool		stop;
-	rxRetransmitTimerUpdate() {}
+	rxRetransmitTimerUpdate()
+		:sessionID(0), stop(false) {}
 	rxRetransmitTimerUpdate(ap_uint<16> id)
 				:sessionID(id), stop(0) {}
 	rxRetransmitTimerUpdate(ap_uint<16> id, bool stop)
@@ -653,7 +675,8 @@ struct rxRetransmitTimerUpdate {
 struct txRetransmitTimerSet {
 	ap_uint<16> sessionID;
 	eventType	type;
-	txRetransmitTimerSet() {}
+	txRetransmitTimerSet()
+		:sessionID(0), type() {}
 	txRetransmitTimerSet(ap_uint<16> id)
 				:sessionID(id), type(RT) {} //FIXME??
 	txRetransmitTimerSet(ap_uint<16> id, eventType type)
@@ -671,7 +694,8 @@ struct event
 	// tx_app_stream_if only, else 0). tx_engine waits for the TX buffer write
 	// of this number to complete before reading the write back from memory.
 	ap_uint<16>	wrSeq;
-	event() {}
+	event()
+		:type(), sessionID(0), address(0), length(0), rt_count(0), wrSeq(0) {}
 	//event(const event&) {}
 	event(eventType type, ap_uint<16> id)
 			:type(type), sessionID(id), address(0), length(0), rt_count(0), wrSeq(0) {}
@@ -686,9 +710,10 @@ struct event
 struct extendedEvent : public event
 {
 	fourTuple	tuple;
-	extendedEvent() {}
+	extendedEvent()
+		:tuple() {}
 	extendedEvent(const event& ev)
-			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count) { wrSeq = ev.wrSeq; }
+			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count), tuple() { wrSeq = ev.wrSeq; }
 	extendedEvent(const event& ev, fourTuple tuple)
 			:event(ev.type, ev.sessionID, ev.address, ev.length, ev.rt_count), tuple(tuple) { wrSeq = ev.wrSeq; }
 };
@@ -709,7 +734,7 @@ struct rstEvent : public event
 		//:event(RST, id, hasSessionID), seq(seq) {}
 	ap_uint<32> getAckNumb()
 	{
-		ap_uint<32> seq;
+		ap_uint<32> seq = 0;
 		seq(31, 16) = address;
 		seq(15, 0) = length;
 		return seq;

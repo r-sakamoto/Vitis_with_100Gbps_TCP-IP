@@ -66,7 +66,7 @@ htLookupResp<K,V> lookup(htLookupReq<K> request)
    htEntry<K,V> currentEntries[NUM_TABLES];
    #pragma HLS ARRAY_PARTITION variable=currentEntries complete
    ap_uint<TABLE_ADDRESS_BITS> hashes[NUM_TABLES];
-   htLookupResp<K,V> response;
+   htLookupResp<K,V> response = htLookupResp<K,V>();
    response.key = request.key;
    response.source = request.source;
    response.hit = false;
@@ -105,7 +105,7 @@ htUpdateResp<K,V> insert(htUpdateReq<K,V> request,
    ap_uint<TABLE_ADDRESS_BITS> hashes[NUM_TABLES];
    static ap_uint<8> victimIdx = 0;
    static ap_uint<1> victimBit = 0;
-   htUpdateResp<K,V> response;
+   htUpdateResp<K,V> response = htUpdateResp<K,V>();
    response.op = request.op;
    response.key = request.key;
    response.value = request.value;
@@ -177,7 +177,7 @@ htUpdateResp<K,V> remove(htUpdateReq<K,V> request)
    htEntry<K,V> currentEntries[NUM_TABLES];
    #pragma HLS ARRAY_PARTITION variable=currentEntries complete
    ap_uint<TABLE_ADDRESS_BITS> hashes[NUM_TABLES];
-   htUpdateResp<K,V> response;
+   htUpdateResp<K,V> response = htUpdateResp<K,V>();
    response.op = request.op;
    response.key = request.key;
    response.value = request.value;

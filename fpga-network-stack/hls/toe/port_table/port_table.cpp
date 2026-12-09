@@ -69,7 +69,7 @@ void listening_port_table(	stream<listenRequest>&	rxApp2portTable_listen_req,
 	static ap_uint<15> lpt_lastPort;
 	static ap_uint<NUM_INTERFACES> lpt_lastWord;
 
-	ap_uint<15+IF_ID_BITS> checkEntry;
+	ap_uint<15+IF_ID_BITS> checkEntry = 0;
 
 	if (lpt_update)
 	{
@@ -138,8 +138,8 @@ void free_port_table(	stream<ap_uint<16> >&	sLookup2portTable_releasePort,
 	static ap_uint<15>	pt_cursor = 0;
 	TOE_CLEAR_AFTER_RESET(fpt, 32768, freePortTable[clrIdx(14, 0)] = false;)
 
-	ap_uint<16>			currPort;
-	ap_uint<16>			freePort;
+	ap_uint<16> currPort = 0;
+	ap_uint<16> freePort = 0;
 
 	if (!sLookup2portTable_releasePort.empty()) //check range, TODO make sure no acces to same location in 2 consecutive cycles
 	{
@@ -185,8 +185,8 @@ void check_in_multiplexer(	stream<portCheckRequest>&	rxEng2portTable_check_req,
 	static const bool FT = false;
 	static bool	dst = LT;
 	portCheckRequest	checkReq;
-	ap_uint<16>			checkPort;
-	ap_uint<16>			swappedCheckPort;
+	ap_uint<16> checkPort = 0;
+	ap_uint<16> swappedCheckPort = 0;
 
 	// Forward request according to port number, store table to keep order
 	if (!rxEng2portTable_check_req.empty())

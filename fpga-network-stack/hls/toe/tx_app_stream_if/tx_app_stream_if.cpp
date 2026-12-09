@@ -55,7 +55,7 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 	static ap_uint<16> tasi_wrSeq = 0; // NetRV patch 0003: numbers the accepted app writes
 
 	txAppTxSarReply writeSar;
-	sessionState state;
+	sessionState state = CLOSED;
 
 	// FSM requests metadata, decides if packet goes to buffer or not
 	switch(tai_state)
@@ -116,7 +116,7 @@ void tasi_metaLoader(	stream<appTxMeta>&			appTxDataReqMetaData,
 			else //if (state == ESTABLISHED && pkgLen <= tasi_maxWriteLength)
 			{
 				// TODO there seems some redundancy
-				ap_uint<32> pkgAddr;
+				ap_uint<32> pkgAddr = 0;
 				pkgAddr(31, 30) = 0x00;
 				pkgAddr(29, WINDOW_BITS) = tasi_writeMeta.sessionID(13, 0);
 				pkgAddr(WINDOW_BITS-1, 0) = writeSar.mempt;

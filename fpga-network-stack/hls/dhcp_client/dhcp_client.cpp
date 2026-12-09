@@ -145,6 +145,7 @@ void send_message(	stream<dhcpRequestMeta>&	metaIn,
    sendWord.data = 0;
    sendWord.keep = 0xff;
    sendWord.last = 0; //TODO remove this
+   sendWord.strb = 0;
 	switch (sm_wordCount)
 	{
 	case 0:
@@ -254,7 +255,7 @@ void dhcp_fsm(	stream<dhcpReplyMeta>& 		replyMetaIn,
 	static ap_uint<32> IpAddressBuffer = 0;
 	static ap_uint<32> time = 100;
 
-	dhcpReplyMeta reply;
+	dhcpReplyMeta reply = dhcpReplyMeta();
 	ipAddressOut = myIpAddress;
 
 	switch (state) {

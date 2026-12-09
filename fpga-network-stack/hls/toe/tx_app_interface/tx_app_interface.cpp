@@ -74,7 +74,7 @@ void txAppStatusHandler(stream<mmStatus>&				txBufferWriteStatus,
    enum fsmStatus {READ_EV, READ_STATUS_1, READ_STATUS_2};
 	static fsmStatus tash_state = READ_EV;
 	static event ev;
-	ap_uint<32> tempLength;
+	ap_uint<32> tempLength = 0;
 
 	switch (tash_state) {
 	case READ_EV:

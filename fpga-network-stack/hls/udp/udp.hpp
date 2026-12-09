@@ -49,7 +49,8 @@ struct ipUdpMeta
 	ap_uint<16> their_port;
 	ap_uint<16> my_port;
 	ap_uint<16>	length;
-	ipUdpMeta() {}
+	ipUdpMeta()
+		:their_address(0), their_port(0), my_port(0), length(0) {}
 	ipUdpMeta(ap_uint<128> addr, ap_uint<16> tport, ap_uint<16> mport, ap_uint<16> len)
 		:their_address(addr), their_port(tport), my_port(mport), length(len) {}
 };
@@ -61,7 +62,7 @@ struct udpMeta
 	ap_uint<16> length;
 	bool 		valid;
 	udpMeta()
-		:valid(true) {}
+		:valid(true), their_port(0), my_port(0), length(0) {}
 	udpMeta(ap_uint<16> tport, ap_uint<16> mport, ap_uint<16> len)
 		:their_port(tport), my_port(mport), length(len), valid(true) {}
 	udpMeta(ap_uint<16> tport, ap_uint<16> mport, ap_uint<16> len, bool valid)

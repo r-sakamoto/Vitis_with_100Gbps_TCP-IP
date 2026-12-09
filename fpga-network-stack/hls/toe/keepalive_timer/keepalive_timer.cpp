@@ -23,8 +23,8 @@ void keepalive_timer(	stream<ap_uint<16> >&		rxEng2timer_resetKeepalive,
 	static ap_uint<16> ka_position = 0;
 	TOE_CLEAR_AFTER_RESET(ka, MAX_SESSIONS, keepaliveTimerTable[clrIdx] = keepaliveTimerEntry();)
 
-	keepaliveTimerEntry currEntry;
-	ap_uint<16> currID;
+	keepaliveTimerEntry currEntry = keepaliveTimerEntry();
+	ap_uint<16> currID = 0;
 	bool isRelease = false;
 	bool isReset = false;
 

@@ -91,7 +91,7 @@ void state_table(	stream<stateQuery>&			rxEng2stateTable_upd_req,
 	sessionState wrOld = CLOSED;
 	sessionState wrNew = CLOSED;
 
-	ap_uint<16> sessionID;
+	ap_uint<16> sessionID = 0;
 
 
 	// TX App If

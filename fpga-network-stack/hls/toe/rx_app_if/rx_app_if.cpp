@@ -54,9 +54,9 @@ void rx_app_if(	stream<listenRequest>&				appListenPortReq,
 
 	static ap_uint<16> rai_counter = 0;
 
-	ap_uint<16> tempPort;
-	ap_uint<16> listenPort;
-	bool listening;
+	ap_uint<16> tempPort = 0;
+	ap_uint<16> listenPort = 0;
+	bool listening = false;
 
 	// TODO maybe do a state machine
 	// Listening Port Open, why not asynchron??

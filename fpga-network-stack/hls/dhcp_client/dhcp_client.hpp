@@ -45,7 +45,8 @@ struct dhcpRequestMeta
 	ap_uint<32>		identifier;
 	ap_uint<8>		type;
 	ap_uint<32>		requestedIpAddress;
-	dhcpRequestMeta() {}
+	dhcpRequestMeta()
+		:identifier(0), type(0), requestedIpAddress(0) {}
 	dhcpRequestMeta(ap_uint<32> i, ap_uint<8> type)
 		:identifier(i), type(type), requestedIpAddress(0) {}
 	dhcpRequestMeta(ap_uint<32> i, ap_uint<8> type, ap_uint<32> ip)
@@ -70,7 +71,7 @@ static const ap_uint<32> TIME_30S = 0xFFFFFFFF;
 struct sockaddr_in {
     ap_uint<16>     port;   /* port in network byte order */
     ap_uint<32>		addr;   /* internet address */
-    sockaddr_in () {}
+    sockaddr_in () :port(0), addr(0) {}
     sockaddr_in (ap_uint<32> addr, ap_uint<16> port)
     	:addr(addr), port(port) {}
 };
@@ -78,7 +79,8 @@ struct sockaddr_in {
 struct udpMetadata {
 	sockaddr_in sourceSocket;
 	sockaddr_in destinationSocket;
-	udpMetadata() {}
+	udpMetadata()
+		:sourceSocket(), destinationSocket() {}
 	udpMetadata(sockaddr_in src, sockaddr_in dst)
 		:sourceSocket(src), destinationSocket(dst) {}
 };

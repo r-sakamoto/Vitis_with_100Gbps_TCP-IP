@@ -32,7 +32,7 @@ void timerCloseMerger(stream<ap_uint<16> >& in1, stream<ap_uint<16> >& in2, stre
 {
 	#pragma HLS PIPELINE II=1
 
-	ap_uint<16> sessionID;
+	ap_uint<16> sessionID = 0;
 
 	if (!in1.empty())
 	{

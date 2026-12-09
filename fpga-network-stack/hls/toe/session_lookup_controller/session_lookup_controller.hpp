@@ -44,7 +44,8 @@ struct slupRouting
 {
 	bool			isUpdate;
 	lookupSource 	source;
-	slupRouting() {}
+	slupRouting()
+		:isUpdate(false), source() {}
 	slupRouting(bool isUpdate, lookupSource src)
 			:isUpdate(isUpdate), source(src) {}
 };
@@ -62,7 +63,8 @@ struct threeTupleInternal
 	// local interface (stands for my IP address); last so that the bit
 	// positions of the other key fields are those of the single IP core
 	ap_uint<IF_ID_BITS> ifId;
-	threeTupleInternal() {}
+	threeTupleInternal()
+		:theirIp(0), myPort(0), theirPort(0), ifId(0) {}
 	threeTupleInternal(ap_uint<32> theirIp, ap_uint<16> myPort, ap_uint<16> theirPort, ap_uint<IF_ID_BITS> ifId = 0)
 	: theirIp(theirIp), myPort(myPort), theirPort(theirPort), ifId(ifId) {}
 
@@ -102,7 +104,8 @@ struct sessionLookupQueryInternal
 	threeTupleInternal	tuple;
 	bool				allowCreation;
 	lookupSource		source;
-	sessionLookupQueryInternal() {}
+	sessionLookupQueryInternal()
+		:tuple(), allowCreation(false), source() {}
 	sessionLookupQueryInternal(threeTupleInternal tuple, bool allowCreation, lookupSource src)
 			:tuple(tuple), allowCreation(allowCreation), source(src) {}
 };
@@ -114,7 +117,8 @@ struct rtlSessionLookupRequest
 {
 	threeTupleInternal	key;
 	lookupSource		source;
-	rtlSessionLookupRequest() {}
+	rtlSessionLookupRequest()
+		:key(), source() {}
 	rtlSessionLookupRequest(threeTupleInternal tuple, lookupSource src)
 				:key(tuple), source(src) {}
 };
@@ -128,7 +132,8 @@ struct rtlSessionUpdateRequest
 	threeTupleInternal	key;
 	ap_uint<16>			value;
 	lookupSource		source;
-	rtlSessionUpdateRequest() {}
+	rtlSessionUpdateRequest()
+		:op(), key(), value(0), source() {}
 	rtlSessionUpdateRequest(threeTupleInternal key, ap_uint<16> value, lookupOp op, lookupSource src)
 			:key(key), value(value), op(op), source(src) {}
 };
@@ -142,11 +147,12 @@ struct rtlSessionLookupReply
 	ap_uint<16>			sessionID;
 	bool				hit;
 	lookupSource		source;
-	rtlSessionLookupReply() {}
+	rtlSessionLookupReply()
+		:key(), sessionID(0), hit(false), source() {}
 	rtlSessionLookupReply(bool hit, lookupSource src)
-			:hit(hit), sessionID(0), source(src) {}
+			:hit(hit), sessionID(0), source(src), key() {}
 	rtlSessionLookupReply(bool hit, ap_uint<16> id, lookupSource src)
-			:hit(hit), sessionID(id), source(src) {}
+			:hit(hit), sessionID(id), source(src), key() {}
 };
 
 /** @ingroup session_lookup_controller
@@ -159,18 +165,20 @@ struct rtlSessionUpdateReply
 	ap_uint<16>			sessionID;
 	bool				success;
 	lookupSource		source;
-	rtlSessionUpdateReply() {}
+	rtlSessionUpdateReply()
+		:op(), key(), sessionID(0), success(false), source() {}
 	rtlSessionUpdateReply(lookupOp op, lookupSource src)
-			:op(op), source(src) {}
+			:op(op), source(src), key(), sessionID(0), success(false) {}
 	rtlSessionUpdateReply(ap_uint<16> id, lookupOp op, lookupSource src)
-			:sessionID(id), op(op), source(src) {}
+			:sessionID(id), op(op), source(src), key(), success(false) {}
 };
 
 struct revLupInsert
 {
 	ap_uint<16>			key;
 	threeTupleInternal	value;
-	revLupInsert() {};
+	revLupInsert()
+		:key(0), value() {};
 	revLupInsert(ap_uint<16> key, threeTupleInternal value)
 			:key(key), value(value) {}
 };
@@ -183,7 +191,8 @@ struct revLupEntry
 	ap_uint<32> theirIp;
 	ap_uint<16>	myPort;
 	ap_uint<16+IF_ID_BITS> theirPortIf;
-	revLupEntry() {}
+	revLupEntry()
+		:theirIp(0), myPort(0), theirPortIf(0) {}
 	revLupEntry(const threeTupleInternal& t)
 			:theirIp(t.theirIp), myPort(t.myPort), theirPortIf((t.ifId, t.theirPort)) {}
 	ap_uint<16> theirPort() const { return theirPortIf(15, 0); }

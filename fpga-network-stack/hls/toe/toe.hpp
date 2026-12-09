@@ -94,7 +94,8 @@ struct listenRequest
 {
 	ap_uint<16>	port;
 	ap_uint<IF_ID_BITS>	ifId;
-	listenRequest() {}
+	listenRequest()
+		:port(0), ifId(0) {}
 	listenRequest(ap_uint<16> port, ap_uint<IF_ID_BITS> ifId = 0)
 		:port(port), ifId(ifId) {}
 };
@@ -109,7 +110,8 @@ struct mmCmd
 	ap_uint<32>	saddr;
 	ap_uint<4>	tag;
 	ap_uint<4>	rsvd;
-	mmCmd() {}
+	mmCmd()
+		:bbt(0), type(0), dsa(0), eof(0), drr(0), saddr(0), tag(0), rsvd(0) {}
 	mmCmd(ap_uint<32> addr, ap_uint<16> len)
 		:bbt(len), type(1), dsa(0), eof(1), drr(1), saddr(addr), tag(0), rsvd(0) {}
 	/*mm_cmd(ap_uint<32> addr, ap_uint<16> len, ap_uint<1> last)
@@ -145,7 +147,8 @@ struct openStatus
 	ap_uint<8>	success;
 	ap_uint<32> ip;
 	ap_uint<16> port;
-	openStatus() {}
+	openStatus()
+		:sessionID(0), success(0), ip(0), port(0) {}
 	openStatus(ap_uint<16> id, ap_uint<8> success)
 		:sessionID(id), success(success), ip(0), port(0) {}
 	openStatus(ap_uint<16> id, ap_uint<8> success, ap_uint<32> ip, ap_uint<16> port)
@@ -159,7 +162,8 @@ struct appNotification
 	ap_uint<32>			ipAddress;
 	ap_uint<16>			dstPort;
 	bool				closed;
-	appNotification() {}
+	appNotification()
+		:sessionID(0), length(0), ipAddress(0), dstPort(0), closed(false) {}
 	appNotification(ap_uint<16> id, ap_uint<16> len, ap_uint<32> addr, ap_uint<16> port)
 				:sessionID(id), length(len), ipAddress(addr), dstPort(port), closed(false) {}
 	appNotification(ap_uint<16> id, bool closed)
@@ -176,7 +180,8 @@ struct appReadRequest
 	ap_uint<16> sessionID;
 	//ap_uint<16> address;
 	ap_uint<16> length;
-	appReadRequest() {}
+	appReadRequest()
+		:sessionID(0), length(0) {}
 	appReadRequest(ap_uint<16> id, ap_uint<16> len)
 			:sessionID(id), length(len) {}
 };
@@ -185,7 +190,8 @@ struct appTxMeta
 {
 	ap_uint<16> sessionID;
 	ap_uint<16> length;
-	appTxMeta() {}
+	appTxMeta()
+		:sessionID(0), length(0) {}
 	appTxMeta(ap_uint<16> id, ap_uint<16> len)
 		:sessionID(id), length(len) {}
 };
@@ -196,7 +202,8 @@ struct appTxRsp
 	ap_uint<16> length;
 	ap_uint<30> remaining_space;
 	ap_uint<2>	error;
-	appTxRsp() {}
+	appTxRsp()
+		:sessionID(0), length(0), remaining_space(0), error(0) {}
 	appTxRsp(ap_uint<16> id, ap_uint<16> len, ap_uint<30> rem_space, ap_uint<2> err)
 		:sessionID(id), length(len), remaining_space(rem_space), error(err) {}
 };
@@ -214,7 +221,8 @@ struct appTxSpace
 	ap_uint<32>	ackd;
 	ap_uint<32>	window;
 	ap_uint<1>	init;
-	appTxSpace() {}
+	appTxSpace()
+		:sessionID(0), ackd(0), window(0), init(0) {}
 	appTxSpace(ap_uint<16> id, ap_uint<32> ackd, ap_uint<32> win, ap_uint<1> init)
 		:sessionID(id), ackd(ackd), window(win), init(init) {}
 };

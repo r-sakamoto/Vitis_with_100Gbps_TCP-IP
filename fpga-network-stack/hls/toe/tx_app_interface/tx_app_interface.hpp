@@ -37,9 +37,10 @@ struct txAppTableEntry
 	ap_uint<WINDOW_BITS>		ackd;
 	ap_uint<WINDOW_BITS>		mempt;
 #if (TCP_NODELAY)
-	ap_uint<WINDOW_BITS> 	min_window;
+	ap_uint<WINDOW_BITS> 	min_window = 0;
 #endif
-	txAppTableEntry() {}
+	txAppTableEntry()
+		:ackd(0), mempt(0) {}
 };
 
 template <int WIDTH>
