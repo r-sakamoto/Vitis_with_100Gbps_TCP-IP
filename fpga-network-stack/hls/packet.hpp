@@ -40,8 +40,12 @@ public:
 	ap_uint<HEADER_SIZE> header;
 
 public:
+	// header(0): the derived classes set their constant fields (EtherType, version / IHL, TTL,
+	// protocol ...) by partial assignment in their constructors. Without a defined start value
+	// Vitis HLS 2026.1 resets the static header registers to 0 and the constants are lost
+	// (2022.1 keeps them).
 	packetHeader()
-		:ready(false), idx(0) {}
+		:ready(false), idx(0), header(0) {}
 	packetHeader& operator=(const packetHeader& other)
 	{
 		ready = other.ready;
@@ -55,14 +59,23 @@ public:
 		if (ready)
 			return;
 
-		if (idx*W+W < HEADER_SIZE)
+		// one case per word of the header, constant bounds: Vitis HLS 2026.1 generates
+		// invalid Verilog (assign ... = {};) for the range assignment with a variable index
+		for (int i = 0; i*W < HEADER_SIZE; i++)
 		{
-			header(idx*W+W-1, idx*W) = w;
-		}
-		else //(idx*W+W >= HEADER_SIZE)
-		{
-			header(HEADER_SIZE-1, idx*W) = w;
-			ready = true;
+			#pragma HLS UNROLL
+			if (idx == i)
+			{
+				if (i*W+W < HEADER_SIZE)
+				{
+					header(i*W+W-1, i*W) = w;
+				}
+				else
+				{
+					header(HEADER_SIZE-1, i*W) = w(HEADER_SIZE-1-i*W, 0);
+					ready = true;
+				}
+			}
 		}
 		idx++;
 		/*(header(idx*W+W-1, idx*W) = w;
