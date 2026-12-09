@@ -174,3 +174,11 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
   IP 層を通した構成 (`IPSTACK=1`、bypass=0、インターフェース 1) は追加の 2 本と `tx_segmentation` / `multi_if` が PASS。タイマ系は再実行していない。
   toe_top の配置配線後 (6.4ns、1シード): bypass=1 は WNS +0.645 → +0.487ns、LUT 26,925 → 26,970、レジスタ 37,588 → 37,440。
   bypass=0 は WNS +0.778 → +0.600ns、LUT 29,899 → 29,881、レジスタ 40,451 → 40,452。WHS は +0.010 / +0.013ns、BRAM は変わらない
+- Vitis HLS 2026.1 向けの `hls/packet.hpp` の変更 (`docs/u25_tile_feedback.md`。ヘッダレジスタの初期値、`parseWord`) も入っている。
+  2022.1 で再ビルドして確認: `sim/ip_rtl` は 512bit・64bit・6コア接続とも、インターフェース 0 と 2 で全 PASS。
+  `sim/toe_rtl` の全回帰は RX_DDR_BYPASS=1 が TOE 単体 (インターフェース 1) と `IPSTACK=1` (インターフェース 3) で 42/42 PASS、
+  RX_DDR_BYPASS=0 が `IPSTACK=1` (インターフェース 2) で 47/47 PASS (TOE 単体では実行していない)。タイマ系は再実行していない。
+  toe_top の配置配線後 (6.4ns、1シード): bypass=1 は WNS +0.487 → +1.028ns、LUT 26,970 → 26,477、レジスタ 37,440 → 38,036。
+  bypass=0 は WNS +0.600 → +0.739ns、LUT 29,881 → 29,286、レジスタ 40,452 → 41,113。WHS は +0.011 / +0.020ns、BRAM は変わらない。
+  IP 層のコアの WNS は 64bit 6.4ns で `arp_server_subnet` +2.970 / `ip_handler` +2.943 / `mac_ip_encode` +2.857ns、
+  512bit 3.2ns で +0.444 / +0.155 / +0.087ns (WHS はすべて正)。2026.1 でのビルドはここでは確認していない
