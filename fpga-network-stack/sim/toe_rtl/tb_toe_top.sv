@@ -213,6 +213,10 @@ module tb_toe_top;
   bit [15:0] cam [bit [63:0]];
   int cam_delete_count = 0;
   int cam_insert_count = 0;
+  bit cam_fail_insert = 0;      // the table refuses inserts (as a full hash table does)
+  int cam_refused_count = 0;
+  reg [15:0] sess_count = 0;    // regSessionCount of the TOE
+  always @(posedge ap_clk) if (regSessionCount_ap_vld) sess_count <= regSessionCount;
 
   // lookup server
   initial begin
@@ -250,13 +254,15 @@ module tb_toe_top;
     forever begin
       @(posedge ap_clk);
       if (ap_rst_n && upd_req_tvalid && upd_req_tready) begin
-        bit [31:0] op, src; bit [63:0] key; bit [15:0] value; bit [151:0] rsp;
+        bit [31:0] op, src; bit [63:0] key; bit [15:0] value; bit [151:0] rsp; bit refused;
         op    = upd_req_tdata[31:0];
         key   = upd_req_tdata[95:32];
         value = upd_req_tdata[111:96];
         src   = upd_req_tdata[143:112];
         upd_req_tready <= 0;
-        if (op == 0) begin cam[key] = value; cam_insert_count++; end   // INSERT
+        refused = (op == 0) && cam_fail_insert;
+        if (refused) cam_refused_count++;
+        else if (op == 0) begin cam[key] = value; cam_insert_count++; end   // INSERT
         else begin
           if (cam.exists(key)) cam.delete(key);                        // DELETE
           cam_delete_count++;
@@ -266,7 +272,7 @@ module tb_toe_top;
         rsp[31:0]    = op;
         rsp[95:32]   = key;
         rsp[111:96]  = value;
-        rsp[112]     = 1'b1;   // success
+        rsp[112]     = !refused;   // success
         rsp[144:113] = src;
         upd_rsp_tdata  <= rsp;
         upd_rsp_tvalid <= 1;
@@ -2969,6 +2975,245 @@ module tb_toe_top;
     repeat (2000) @(posedge ap_clk);
   endtask
 `endif
+
+
+  // VEK385 feedback: an application that does not take the next notification before its read
+  // request has been accepted (notification -> read request -> next notification, one at a time).
+  // The TOE must accept the read request while notifications are waiting at its output.
+  task automatic test_rx_notif_stall();
+    bytes_t stream_data, seg;
+    bit ok, accepted, sent;
+    notif_t n;
+    byte unsigned rdata[$];
+    bit [15:0] sid;
+    bit [31:0] base_seq;
+    int total, notified, off, len, cyc, start_bytes;
+    localparam int NSEG = 48;
+    localparam int SLEN = 100;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41050);
+    if (err_count) return;
+    base_seq = peer_seq;
+    total = NSEG * SLEN;
+    stream_data = gen_payload(total, 8'h5A);
+
+    // first segment: its notification gives the session
+    seg = new[SLEN];
+    for (int i = 0; i < SLEN; i++) seg[i] = stream_data[i];
+    peer_seq = base_seq;
+    peer_send_seg(F_ACK, seg);
+    wait_notif(n, 200000, ok);
+    tb_check(ok && n.length == SLEN, "first data notification");
+    if (!ok) return;
+    sid = n.sessionID;
+    notified = n.length;
+
+    // the application stops taking notifications; the peer keeps sending. The TOE stops
+    // taking segments once its notification FIFOs are full, so the sender runs on its own
+    notif_tready <= 0;
+    sent = 0;
+    fork
+      begin
+        bytes_t sg;
+        sg = new[SLEN];
+        for (int k = 1; k < NSEG; k++) begin
+          for (int i = 0; i < SLEN; i++) sg[i] = stream_data[k*SLEN + i];
+          peer_seq = base_seq + k*SLEN;
+          peer_send_seg(F_ACK, sg);
+          repeat (300) @(posedge ap_clk);
+        end
+        peer_seq = base_seq + total;
+        sent = 1;
+      end
+    join_none
+    repeat (NSEG * 500 + 20000) @(posedge ap_clk);
+    tb_check(notif_tvalid, "notifications are waiting at the output");
+    tb_info($sformatf("sender %s", sent ? "finished" : "held by the TOE"));
+
+    // read request for the first notification, notifications still not taken
+    start_bytes = app_rx_bytes.size();
+    rxreq_tdata[15:0]  <= sid;
+    rxreq_tdata[31:16] <= SLEN;
+    rxreq_tvalid <= 1;
+    accepted = 0; cyc = 0;
+    while (cyc < 50000) begin
+      @(posedge ap_clk); cyc++;
+      if (rxreq_tready) begin accepted = 1; break; end
+    end
+    rxreq_tvalid <= 0;
+    tb_check(accepted, "read request accepted while notifications are not taken");
+    if (accepted) begin
+      cyc = 0;
+      while (app_rx_bytes.size() < start_bytes + SLEN && cyc < 100000) begin @(posedge ap_clk); cyc++; end
+      tb_check(app_rx_bytes.size() == start_bytes + SLEN, "data of the first read while notifications are not taken");
+    end
+
+    // the application takes notifications again: nothing was lost
+    notif_tready <= 1;
+    cyc = 0;
+    while (!sent && cyc < 400000) begin @(posedge ap_clk); cyc++; end
+    tb_check(sent, "all segments sent");
+    if (!sent) return;
+    while (notified < total) begin
+      wait_notif(n, 400000, ok);
+      if (!ok) break;
+      notified += n.length;
+    end
+    tb_check(notified == total, $sformatf("notified %0d bytes, expected %0d", notified, total));
+    if (!accepted || notified != total) return;
+    for (int i = 0; i < SLEN; i++)
+      if (app_rx_bytes[start_bytes + i] != stream_data[i]) begin
+        tb_check(0, $sformatf("stream mismatch at byte %0d", i)); return;
+      end
+    off = SLEN;
+    while (off < total) begin
+      len = SLEN;
+      app_read(sid, len, rdata);
+      if (rdata.size() != len) begin tb_check(0, $sformatf("read %0d of %0d bytes at %0d", rdata.size(), len, off)); return; end
+      for (int i = 0; i < len; i++)
+        if (rdata[i] != stream_data[off + i]) begin
+          tb_check(0, $sformatf("stream mismatch at byte %0d", off + i)); return;
+        end
+      off += len;
+    end
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+  // VEK385 feedback: bulk receive with an application that works strictly in turn: take one
+  // notification, send the read request for it, and take the next notification only when the
+  // request has been accepted. The peer sends as fast as the TOE takes the segments.
+  bit notif_serial = 0;
+  always @(posedge ap_clk) if (notif_serial && notif_tvalid && notif_tready) notif_tready <= 0;
+
+  task automatic test_rx_serial_app();
+    bytes_t stream_data;
+    bit ok, sent, stuck;
+    notif_t n;
+    bit [15:0] sid;
+    bit [31:0] base_seq;
+    int total, requested, cyc, start_bytes, nreq;
+    localparam int NSEG = 120;
+    localparam int SLEN = 1460;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+    do_passive_handshake(16'd80, 16'd41070);
+    if (err_count) return;
+    base_seq = peer_seq;
+    total = NSEG * SLEN;
+    stream_data = gen_payload(total, 8'hA7);
+    start_bytes = app_rx_bytes.size();
+
+    notif_serial = 1;
+    sent = 0;
+    fork
+      begin
+        bytes_t sg;
+        sg = new[SLEN];
+        for (int k = 0; k < NSEG; k++) begin
+          // a sender that respects the receive buffer (2^18 bytes)
+          while (k*SLEN + SLEN - (app_rx_bytes.size() - start_bytes) > 250000) @(posedge ap_clk);
+          for (int i = 0; i < SLEN; i++) sg[i] = stream_data[k*SLEN + i];
+          peer_seq = base_seq + k*SLEN;
+          peer_send_seg(F_ACK, sg);
+          while (net_pkts.size() > 0) void'(net_pkts.pop_front());
+        end
+        peer_seq = base_seq + total;
+        sent = 1;
+      end
+    join_none
+
+    requested = 0; nreq = 0; stuck = 0;
+    while (requested < total) begin
+      notif_tready <= 1;
+      cyc = 0;
+      while (notif_q.size() == 0 && cyc < 400000) begin @(posedge ap_clk); cyc++; end
+      if (notif_q.size() == 0) begin
+        tb_error($sformatf("no notification after %0d of %0d bytes (%0d requests)", requested, total, nreq));
+        stuck = 1; break;
+      end
+      n = notif_q.pop_front();
+      sid = n.sessionID;
+      rxreq_tdata[15:0]  <= sid;
+      rxreq_tdata[31:16] <= n.length;
+      rxreq_tvalid <= 1;
+      cyc = 0;
+      do begin @(posedge ap_clk); cyc++; end while (!rxreq_tready && cyc < 400000);
+      rxreq_tvalid <= 0;
+      if (cyc >= 400000) begin
+        tb_error($sformatf("read request not accepted after %0d of %0d bytes (%0d requests)", requested, total, nreq));
+        stuck = 1; break;
+      end
+      requested += n.length; nreq++;
+    end
+    notif_serial = 0;
+    notif_tready <= 1;
+    if (stuck) return;
+    cyc = 0;
+    while ((!sent || app_rx_bytes.size() < start_bytes + total) && cyc < 400000) begin @(posedge ap_clk); cyc++; end
+    tb_check(sent, "all segments sent");
+    tb_check(app_rx_bytes.size() == start_bytes + total,
+             $sformatf("received %0d bytes, expected %0d", app_rx_bytes.size() - start_bytes, total));
+    for (int i = 0; i < total && start_bytes + i < app_rx_bytes.size(); i++)
+      if (app_rx_bytes[start_bytes + i] != stream_data[i]) begin
+        tb_check(0, $sformatf("stream mismatch at byte %0d", i)); break;
+      end
+    tb_info($sformatf("serial application: %0d bytes in %0d read requests", total, nreq));
+    repeat (2000) @(posedge ap_clk);
+  endtask
+
+
+  // VEK385 feedback: the session table (hash table) can refuse an insert. The session must
+  // then not exist: no SYN-ACK for a SYN, a failed open for the application, and the session
+  // ID is free again.
+  task automatic test_session_insert_fail();
+    bytes_t p, pay;
+    bit ok;
+    notif_t n;
+    openrsp_t orsp;
+    int cyc;
+
+    app_listen(16'd80, ok);
+    tb_check(ok, "listen(80)");
+
+    cam_fail_insert = 1;
+    // passive: SYN, the insert is refused
+    peer_port = 16'd41060; toe_port = 16'd80; peer_seq = 32'h2000_0000; peer_win = 16'hFFFF;
+    p = make_tcp(PEER_IP, TOE_IP, peer_port, toe_port, peer_seq, 0, F_SYN, 16'hFFFF, syn_options(1), no_bytes());
+    net_send(p);
+    wait_pkt(p, 30000, ok);
+    tb_check(!ok, "no answer to a SYN whose session could not be stored");
+    tb_check(cam_refused_count == 1, $sformatf("one refused insert (%0d)", cam_refused_count));
+    tb_check(sess_count == 0, $sformatf("session count %0d after the refused insert, expected 0", sess_count));
+
+    // active: open, the insert is refused
+    openrsp_q.delete();
+    app_open(PEER_IP, 16'd60001);
+    cyc = 0;
+    while (openrsp_q.size() == 0 && cyc < 100000) begin @(posedge ap_clk); cyc++; end
+    tb_check(openrsp_q.size() > 0, "open response");
+    if (openrsp_q.size() > 0) begin
+      orsp = openrsp_q.pop_front();
+      tb_check(orsp.success == 0, "open fails when the session could not be stored");
+    end
+    wait_pkt(p, 30000, ok);
+    tb_check(!ok, "no SYN for the failed open");
+    tb_check(cam_refused_count == 2, $sformatf("two refused inserts (%0d)", cam_refused_count));
+    tb_check(sess_count == 0, $sformatf("session count %0d after two refused inserts, expected 0", sess_count));
+
+    // the table takes inserts again: the same peer port connects (a retried SYN)
+    cam_fail_insert = 0;
+    do_passive_handshake(16'd80, 16'd41060, 32'h2000_0000);
+    if (err_count) return;
+    pay = gen_payload(64, 8'h11);
+    peer_send_seg(F_ACK, pay);
+    wait_notif(n, 200000, ok);
+    tb_check(ok && n.length == 64, "data notification on the session opened after the refusals");
+    tb_check(sess_count == 1, $sformatf("session count %0d, expected 1", sess_count));
+    repeat (2000) @(posedge ap_clk);
+  endtask
 
 
   // NetRV (U25) feedback: data segments whose TCP options fill whole bus words (an even number of
@@ -5761,6 +6006,9 @@ module tb_toe_top;
       "tx_space"       : test_tx_space();
       "rx_tcp_options" : test_rx_tcp_options();
       "tx_mem_rate"    : test_tx_mem_rate();
+      "rx_notif_stall" : test_rx_notif_stall();
+      "rx_serial_app"  : test_rx_serial_app();
+      "session_insert_fail" : test_session_insert_fail();
 `ifdef NO_RX_BYPASS
       "rx_ooo_overlap" : test_rx_ooo_overlap();
       "big_gap_fill"   : test_big_gap_fill();

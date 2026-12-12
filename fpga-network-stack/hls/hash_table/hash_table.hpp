@@ -40,7 +40,11 @@ const uint32_t MAX_KEY_SIZE = 64;
 const uint32_t MAX_ADDRESS_BITS = 16;
 
 const uint32_t NUM_TABLES = 9;
-const uint32_t TABLE_ADDRESS_BITS = ConstLog2(MAX_NUMBER_OF_ENTRIES/(NUM_TABLES-1));
+// The tables together hold MAX_NUMBER_OF_ENTRIES at a load of at most (NUM_TABLES-1)/NUM_TABLES:
+// the size of one table is MAX_NUMBER_OF_ENTRIES/(NUM_TABLES-1), rounded up to a power of two.
+// (Rounded down before: 1000 entries gave 9 tables of 64 = 576 places.)
+const uint32_t TABLE_MIN_SIZE = (MAX_NUMBER_OF_ENTRIES + NUM_TABLES - 2) / (NUM_TABLES-1);
+const uint32_t TABLE_ADDRESS_BITS = (TABLE_MIN_SIZE <= 2) ? 1 : ConstLog2(TABLE_MIN_SIZE - 1) + 1;
 const uint32_t TABLE_SIZE = (1 << TABLE_ADDRESS_BITS);
 
 const uint32_t KEY_SIZE = 64;
