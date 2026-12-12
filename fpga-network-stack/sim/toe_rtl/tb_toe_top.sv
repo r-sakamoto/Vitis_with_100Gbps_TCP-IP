@@ -5825,9 +5825,15 @@ module tb_toe_top;
       sid[k] = n.sessionID;
       pseq[k] += 40 + k;
     end
-    for (int a = 0; a < NUM_IF; a++)
-      for (int b = a + 1; b < NUM_IF; b++)
-        tb_check(sid_idx(sid[a]) != sid_idx(sid[b]), $sformatf("if %0d and if %0d have different sessions", a, b));
+    // (written with begin/end and variables: xsim 2026.1 compared wrong values in the one-line form)
+    for (int a = 0; a < NUM_IF; a++) begin
+      for (int b = a + 1; b < NUM_IF; b++) begin
+        int ia, ib;
+        ia = sid_idx(sid[a]);
+        ib = sid_idx(sid[b]);
+        tb_check(ia != ib, $sformatf("if %0d and if %0d have different sessions", a, b));
+      end
+    end
 
     // --- app reads: the request may or may not carry the interface ID, the
     //     meta data of the response always does. Read in the order of
@@ -6073,9 +6079,15 @@ module tb_toe_top;
         end
     end
 `endif
-    for (int a = 0; a < NUM_IF; a++)
-      for (int b = a + 1; b < NUM_IF; b++)
-        tb_check(sid_idx(sid[a]) != sid_idx(sid[b]), $sformatf("if %0d and if %0d have different sessions", a, b));
+    // (written with begin/end and variables: xsim 2026.1 compared wrong values in the one-line form)
+    for (int a = 0; a < NUM_IF; a++) begin
+      for (int b = a + 1; b < NUM_IF; b++) begin
+        int ia, ib;
+        ia = sid_idx(sid[a]);
+        ib = sid_idx(sid[b]);
+        tb_check(ia != ib, $sformatf("if %0d and if %0d have different sessions", a, b));
+      end
+    end
     repeat (2000) @(posedge ap_clk);
   endtask
 
