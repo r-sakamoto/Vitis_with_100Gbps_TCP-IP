@@ -117,6 +117,9 @@ htUpdateResp<K,V> insert(htUpdateReq<K,V> request,
 
    htEntry<K,V> currentEntry(request.key, request.value);
    victimIdx = 0;
+   // where each trial put its entry, to take a failed insert back
+   ap_uint<4> undoTable[MAX_TRIALS];
+   ap_uint<TABLE_ADDRESS_BITS> undoAddr[MAX_TRIALS];
    //Try multiple times
    insertLoop: for (int j = 0; j < MAX_TRIALS; j++)
    {
@@ -146,6 +149,8 @@ htUpdateResp<K,V> insert(htUpdateReq<K,V> request,
          htEntry<K,V> victimEntry = currentEntries[victimPos];//cuckooTables[victimPos][hashes[victimPos]];
          currentEntries[victimPos] = currentEntry;
          currentEntry = victimEntry;
+         undoTable[j] = victimPos;
+         undoAddr[j] = hashes[victimPos];
          victimIdx++;
          if (victimIdx == NUM_TABLES)
             victimIdx = 0;
@@ -163,7 +168,27 @@ htUpdateResp<K,V> insert(htUpdateReq<K,V> request,
    }//for
    if (!response.success)
    {
+      // No place found. The entry without a place is now an older one (the last one pushed
+      // out), not the new one, and dropping it would lose an entry that was reported as
+      // inserted. Take the moves back in reverse order: the tables are as before the insert
+      // and the new entry is the one that is refused.
+      undoLoop: for (int j = MAX_TRIALS-1; j >= 0; j--)
+      {
+         htEntry<K,V> displaced = htEntry<K,V>();
+         for (int i = 0; i < NUM_TABLES; i++)
+         {
+            #pragma HLS UNROLL
+            if (undoTable[j] == i)
+            {
+               displaced = cuckooTables[i][undoAddr[j]];
+               cuckooTables[i][undoAddr[j]] = currentEntry;
+            }
+         }
+         currentEntry = displaced;
+      }
+#ifndef __SYNTHESIS__
       std::cout << "REACHED MAX TRIALS: " << request.key << " " << currentEntry.key << std::endl;
+#endif
       insertFailureCounter++;
    }
    return response;

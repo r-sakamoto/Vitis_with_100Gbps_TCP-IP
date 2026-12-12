@@ -87,6 +87,7 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 						stream<rtlSessionUpdateRequest>&		sessionInsert_req,
 						stream<revLupInsert>&					reverseTableInsertFifo,
 						stream<ifIdInsert>&						sLookup2ifIdTable_insert,
+						stream<ap_uint<14> >&					insertFailedId,
 						ap_uint<32*NUM_INTERFACES>				myIpAddress)
 {
 #pragma HLS PIPELINE II=1
@@ -174,17 +175,27 @@ void lookupReplyHandler(stream<rtlSessionLookupReply>&			sessionLookup_rsp,
 		{
 			sessionInsert_rsp.read(insertReply);
 			slc_insertTuples.read(tuple);
+			// The table can refuse an insert (no place found for the key). The session then
+			// does not exist: answer "no hit" as when no session ID is free, give the ID
+			// back, and leave the reverse table and the interface table alone.
 			//updateReplies.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
 			if (insertReply.source == RX)
 			{
-				sLookup2rxEng_rsp.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
+				sLookup2rxEng_rsp.write(sessionLookupReply(insertReply.sessionID, insertReply.success, tuple.ifId));
 			}
 			else
 			{
-				sLookup2txApp_rsp.write(sessionLookupReply(insertReply.sessionID, true, tuple.ifId));
+				sLookup2txApp_rsp.write(sessionLookupReply(insertReply.sessionID, insertReply.success, tuple.ifId));
 			}
-			reverseTableInsertFifo.write(revLupInsert(insertReply.sessionID, tuple));
-			sLookup2ifIdTable_insert.write(ifIdInsert(insertReply.sessionID, tuple.ifId));
+			if (insertReply.success)
+			{
+				reverseTableInsertFifo.write(revLupInsert(insertReply.sessionID, tuple));
+				sLookup2ifIdTable_insert.write(ifIdInsert(insertReply.sessionID, tuple.ifId));
+			}
+			else
+			{
+				insertFailedId.write(insertReply.sessionID(13, 0));
+			}
 			slc_fsmState = LUP_REQ;
 		}
 		break;
@@ -195,6 +206,7 @@ void updateRequestSender(stream<rtlSessionUpdateRequest>&		sessionInsert_req,
 					stream<rtlSessionUpdateRequest>&		sessionDelete_req,
 					stream<rtlSessionUpdateRequest>&		sessionUpdate_req,
 					stream<ap_uint<14> >&					sessionIdFinFifo,
+					stream<ap_uint<14> >&					insertFailedId,
 					ap_uint<16>& regSessionCount)
 {
 #pragma HLS PIPELINE II=1
@@ -214,6 +226,13 @@ void updateRequestSender(stream<rtlSessionUpdateRequest>&		sessionInsert_req,
 		sessionDelete_req.read(request);
 		sessionUpdate_req.write(request);
 		sessionIdFinFifo.write(request.value);
+		usedSessionIDs--;
+		regSessionCount = usedSessionIDs;
+	}
+	else if (!insertFailedId.empty())
+	{
+		// refused insert: the session ID is free again
+		sessionIdFinFifo.write(insertFailedId.read());
 		usedSessionIDs--;
 		regSessionCount = usedSessionIDs;
 	}
@@ -370,6 +389,9 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 	static stream<revLupInsert>				reverseLupInsertFifo("reverseLupInsertFifo");
 	#pragma HLS STREAM variable=reverseLupInsertFifo depth=4
 
+	static stream<ap_uint<14> >				slc_insertFailedId("slc_insertFailedId");
+	#pragma HLS STREAM variable=slc_insertFailedId depth=4
+
 
 	lookupReplyHandler(	sessionLookup_rsp,
 						slc_sessionInsert_rsp,
@@ -382,12 +404,14 @@ void session_lookup_controller(	stream<sessionLookupQuery>&			rxEng2sLookup_req,
 						sessionInsert_req,
 						reverseLupInsertFifo,
 						sLookup2ifIdTable_insert,
+						slc_insertFailedId,
 						myIpAddress);
 
 	updateRequestSender(sessionInsert_req,
 						sessionDelete_req,
 						sessionUpdate_req,
 						slc_sessionIdFinFifo,
+						slc_insertFailedId,
 						regSessionCount);
 
 	sessionIdManager(slc_sessionIdFreeList, slc_sessionIdFinFifo);

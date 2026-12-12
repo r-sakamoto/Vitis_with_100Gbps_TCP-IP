@@ -51,7 +51,13 @@ void ethernet_frame_padding(hls::stream<net_axis<64> >&			dataIn,
 			sendWord.keep = currWord.keep;
 			sendWord.last = currWord.last;
 
-			wordCounter++;
+			// counts up to 9 and stays there: only "fewer than 8" and "exactly 8" matter.
+			// (An 8 bit count wrapped after 256 words, so frames of 256 to 264 words,
+			//  2041 to 2112 bytes, were taken for short ones and padded.)
+			if (wordCounter != 9)
+			{
+				wordCounter++;
+			}
 			if (currWord.last)
 			{
 				if (wordCounter < 8)
