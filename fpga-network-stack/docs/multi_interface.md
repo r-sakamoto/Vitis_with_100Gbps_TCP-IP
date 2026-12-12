@@ -192,3 +192,14 @@ toe_top 単体を Vivado 2022.1 で out-of-context 合成・配置配線した�
   bypass=0 は WNS +0.703 / WHS +0.014ns、LUT 29,514、レジスタ 41,233。BRAM は変わらない。
   IP 層のコアの WNS は 64bit 6.4ns で `arp_server_subnet` +2.970 / `ip_handler` +2.943 / `mac_ip_encode` +2.915ns、
   512bit 3.2ns で +0.461 / +0.162 / +0.087ns (WHS はすべて正)。2026.1 でのビルドはここでは確認していない
+- VEK385 への移植からの修正 3 件 (`docs/vek385_feedback.md`。ハッシュテーブルの大きさと断られた挿入の扱い、
+  挿入が断られたときのセッション ID の返却、`ethernet_frame_padding` の語数カウンタ) も入っている。
+  4インターフェース版では、挿入が断られたときは `sLookup2ifIdTable` にも書かない。ハッシュテーブルは 66bit キーで 9×128 = 1152 エントリ
+  (変更前は 9×64 = 576)。`sim/ip_rtl/run_hash_table.sh` (`KEY_W=66`) は PASS (1000 エントリまで断られず、断られた挿入のあとも全エントリが引ける)。
+  `sim/toe_rtl` の全回帰 (`rx_notif_stall` / `rx_serial_app` / `session_insert_fail` を含む) は RX_DDR_BYPASS=1 が
+  TOE 単体 (インターフェース 2) と `IPSTACK=1` (インターフェース 0) で 45/45 PASS、RX_DDR_BYPASS=0 が `IPSTACK=1` (インターフェース 3) で 50/50 PASS
+  (TOE 単体では実行していない)。タイマ系は再実行していない。
+  `multi_if` 系テストのセッション比較の二重ループは、Vivado 2026.1 の xsim で通るよう `begin`/`end` と変数で書き直した。
+  toe_top の配置配線後 (6.4ns、1シード): bypass=1 は WNS +0.802 → +0.643ns / WHS +0.018ns、LUT 26,727、レジスタ 38,134。
+  bypass=0 は WNS +0.703 → +0.690ns / WHS +0.012ns、LUT 29,557、レジスタ 41,285。BRAM は変わらない。
+  `hash_table` (66bit キー) は WNS +1.567 → +0.415ns / WHS +0.035ns、LUT 4,126 → 6,195、レジスタ 2,522 → 3,246
